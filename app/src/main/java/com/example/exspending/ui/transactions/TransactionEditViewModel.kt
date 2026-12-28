@@ -54,7 +54,7 @@ class TransactionEditViewModel(
     fun load(id: Long) {
         viewModelScope.launch {
             val tx = repository.getTransaction(id) ?: return@launch
-            val category = repository.getCategories().firstOrNull { it.id == tx.categoryId }
+            val category = repository.getCategory(tx.categoryId)
             _ui.value = TransactionEditUiState(
                 id = tx.id,
                 dateTime = tx.dateTime,

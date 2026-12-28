@@ -11,8 +11,12 @@ data class TransactionListItem(
     val categoryId: Long,
     val categoryName: String,
     val categoryType: CategoryType,
+    val categoryColorIndex: Int?,
     val isInitialBalance: Boolean,
     val runningBalance: Double,
+    val year: Int,
+    /** 1–12 */
+    val month: Int,
     val monthKey: String,
     val monthHeader: String
 )

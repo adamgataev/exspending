@@ -14,7 +14,8 @@ import kotlinx.coroutines.flow.Flow
 interface TransactionDao {
     @Query(
         """
-        SELECT t.*, c.name AS category_name, c.type AS category_type
+        SELECT t.*, c.name AS category_name, c.type AS category_type,
+            c.color_index AS category_color_index
         FROM transactions t
         INNER JOIN categories c ON c.id = t.category_id
         ORDER BY t.date_time DESC, t.id DESC
@@ -24,7 +25,8 @@ interface TransactionDao {
 
     @Query(
         """
-        SELECT t.*, c.name AS category_name, c.type AS category_type
+        SELECT t.*, c.name AS category_name, c.type AS category_type,
+            c.color_index AS category_color_index
         FROM transactions t
         INNER JOIN categories c ON c.id = t.category_id
         ORDER BY t.date_time ASC, t.id ASC

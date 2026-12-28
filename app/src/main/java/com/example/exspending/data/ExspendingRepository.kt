@@ -1,36 +1,29 @@
 package com.example.exspending.data
 
-import com.example.exspending.data.dao.AppMetaDao
-import com.example.exspending.data.dao.CategoryDao
-import com.example.exspending.data.dao.TemplateDao
-import com.example.exspending.data.dao.TemplateItemDao
-import com.example.exspending.data.dao.TransactionDao
+import androidx.room.withTransaction
+import com.example.exspending.data.entity.AppMetaEntity
 import com.example.exspending.data.entity.CategoryEntity
-import com.example.exspending.data.entity.TemplateEntity
-import com.example.exspending.data.entity.TemplateItemEntity
 import com.example.exspending.data.entity.TransactionEntity
-import com.example.exspending.data.model.TransactionWithCategory
-import com.example.exspending.domain.BalanceCalculator
-import com.example.exspending.domain.BalanceInput
+import com.example.exspending.domain.CategoryColors
 import com.example.exspending.domain.CategoryType
-import com.example.exspending.domain.DateTimeHelper
 import com.example.exspending.domain.SpecialCategories
 import com.example.exspending.ui.transactions.TransactionListItem
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import java.time.LocalDateTime
 
 /**
  * Single entry point for local data. UI observes Flows; mutations recalculate via queries.
  */
 class ExspendingRepository(
-    private val categoryDao: CategoryDao,
-    private val transactionDao: TransactionDao,
-    private val templateDao: TemplateDao,
-    private val templateItemDao: TemplateItemDao,
-    private val appMetaDao: AppMetaDao
+    private val db: ExspendingDatabase
 ) {
-    suspend fun ensureSeeded() {
+    private val categoryDao = db.categoryDao()
+    private val transactionDao = db.transactionDao()
+    private val appMetaDao = db.appMetaDao()
+
+    suspend fun ensureSeeded(): Unit = db.withTransaction {
         if (categoryDao.count() == 0) {
             categoryDao.insertAll(CategorySeed.defaults())
         }
@@ -45,11 +38,19 @@ class ExspendingRepository(
             )
         }
         migrateDutchCategoriesToEnglish()
+        assignMissingColors()
+    }
+
+    /** Covers new categories, upgraded installs and backups from before colors existed. */
+    private suspend fun assignMissingColors() {
+        CategoryColors.assignMissing(categoryDao.getAll()).forEach { categoryDao.update(it) }
     }
 
     /** Merge or rename former Dutch default categories into English names. */
     private suspend fun migrateDutchCategoriesToEnglish() {
+        val existingNames = categoryDao.getAll().mapTo(HashSet()) { it.name }
         for ((dutch, english) in CategorySeed.dutchToEnglish) {
+            if (dutch !in existingNames) continue
             val dutchCat = categoryDao.getByName(dutch) ?: continue
             val englishCat = categoryDao.getByName(english)
             if (englishCat == null) {
@@ -66,26 +67,38 @@ class ExspendingRepository(
 
     suspend fun getCategories(): List<CategoryEntity> = categoryDao.getAll()
 
+    suspend fun getCategory(id: Long): CategoryEntity? = categoryDao.getById(id)
+
     suspend fun getCategoriesByType(type: CategoryType): List<CategoryEntity> =
         categoryDao.getByType(type.storageValue)
 
-    suspend fun upsertCategory(category: CategoryEntity): Long =
-        if (category.id == 0L) categoryDao.insert(category) else {
+    suspend fun upsertCategory(category: CategoryEntity): Long = db.withTransaction {
+        val id = if (category.id == 0L) categoryDao.insert(category) else {
             categoryDao.update(category)
             category.id
         }
+        assignMissingColors()
+        id
+    }
+
+    /** Does nothing when another category already has this color. */
+    suspend fun setCategoryColor(id: Long, colorIndex: Int): Unit = db.withTransaction {
+        val taken = categoryDao.getAll().any { it.id != id && it.colorIndex == colorIndex }
+        if (!taken) categoryDao.updateColor(id, colorIndex)
+    }
 
     suspend fun categoryUsageCount(categoryId: Long): Int =
-        transactionDao.countByCategory(categoryId) + templateItemDao.countByCategory(categoryId)
+        transactionDao.countByCategory(categoryId)
 
     /**
-     * Remaps linked transactions and template items, then deletes the old category.
+     * Remaps linked transactions, then deletes the old category.
      */
     suspend fun deleteCategoryRemapping(oldId: Long, newId: Long) {
         require(oldId != newId) { "Replacement category must differ" }
-        transactionDao.remapCategory(oldId, newId)
-        templateItemDao.remapCategory(oldId, newId)
-        categoryDao.getById(oldId)?.let { categoryDao.delete(it) }
+        db.withTransaction {
+            transactionDao.remapCategory(oldId, newId)
+            categoryDao.getById(oldId)?.let { categoryDao.delete(it) }
+        }
     }
 
     suspend fun deleteCategoryIfUnused(categoryId: Long): Boolean {
@@ -95,38 +108,9 @@ class ExspendingRepository(
     }
 
     fun observeTransactionListItems(): Flow<List<TransactionListItem>> =
-        transactionDao.observeWithCategoryDesc().map { rowsDesc ->
-            val asc = rowsDesc.sortedWith(
-                compareBy<TransactionWithCategory> { it.transaction.dateTime }
-                    .thenBy { it.transaction.id }
-            )
-            val balances = BalanceCalculator.withRunningBalances(
-                asc.map {
-                    BalanceInput(
-                        id = it.transaction.id,
-                        amount = it.transaction.amount,
-                        type = CategoryType.fromStorage(it.categoryType),
-                        isInitialBalance = it.transaction.isInitialBalance == 1
-                    )
-                }
-            ).associateBy { it.id }
-
-            rowsDesc.map { row ->
-                TransactionListItem(
-                    id = row.transaction.id,
-                    dateTime = row.transaction.dateTime,
-                    amount = row.transaction.amount,
-                    note = row.transaction.note,
-                    categoryId = row.transaction.categoryId,
-                    categoryName = row.categoryName,
-                    categoryType = CategoryType.fromStorage(row.categoryType),
-                    isInitialBalance = row.transaction.isInitialBalance == 1,
-                    runningBalance = balances[row.transaction.id]?.runningBalance ?: 0.0,
-                    monthKey = DateTimeHelper.monthKey(DateTimeHelper.parse(row.transaction.dateTime)),
-                    monthHeader = DateTimeHelper.monthHeader(DateTimeHelper.parse(row.transaction.dateTime))
-                )
-            }
-        }
+        transactionDao.observeWithCategoryDesc()
+            .map(TransactionListMapper::map)
+            .flowOn(Dispatchers.Default)
 
     suspend fun getTransaction(id: Long): TransactionEntity? = transactionDao.getById(id)
 
@@ -178,88 +162,30 @@ class ExspendingRepository(
         return categoryDao.getById(id)!!
     }
 
-    fun observeTemplates(): Flow<List<TemplateEntity>> = templateDao.observeAll()
-
-    suspend fun getTemplates(): List<TemplateEntity> = templateDao.getAll()
-
-    suspend fun getTemplate(id: Long): TemplateEntity? = templateDao.getById(id)
-
-    suspend fun saveTemplate(template: TemplateEntity): Long =
-        if (template.id == 0L) templateDao.insert(template) else {
-            templateDao.update(template)
-            template.id
-        }
-
-    suspend fun deleteTemplate(id: Long) {
-        templateItemDao.deleteForTemplate(id)
-        templateDao.getById(id)?.let { templateDao.delete(it) }
-    }
-
-    fun observeTemplateItems(templateId: Long): Flow<List<TemplateItemEntity>> =
-        templateItemDao.observeForTemplate(templateId)
-
-    suspend fun getTemplateItems(templateId: Long): List<TemplateItemEntity> =
-        templateItemDao.getForTemplate(templateId)
-
-    suspend fun saveTemplateItem(item: TemplateItemEntity): Long =
-        if (item.id == 0L) templateItemDao.insert(item) else {
-            templateItemDao.update(item)
-            item.id
-        }
-
-    suspend fun deleteTemplateItem(item: TemplateItemEntity) {
-        templateItemDao.delete(item)
-    }
-
-    /**
-     * Applies a template once. [start] is the first item time; each next item +1 minute.
-     */
-    suspend fun applyTemplate(templateId: Long, start: LocalDateTime) {
-        val items = templateItemDao.getForTemplate(templateId)
-        items.forEachIndexed { index, item ->
-            transactionDao.insert(
-                TransactionEntity(
-                    dateTime = DateTimeHelper.format(start.plusMinutes(index.toLong())),
-                    amount = item.amount,
-                    categoryId = item.categoryId,
-                    note = item.note,
-                    isInitialBalance = 0
-                )
-            )
-        }
-    }
-
     // region Excel / bulk access
 
     suspend fun getAllCategories() = categoryDao.getAll()
     suspend fun getAllTransactions() = transactionDao.getAllAsc()
-    suspend fun getAllTemplates() = templateDao.getAll()
-    suspend fun getAllTemplateItems() = templateItemDao.getAll()
     suspend fun getAllAppMeta() = appMetaDao.getAll()
 
+    /** Replaces everything in one transaction: observers update once, and a failure rolls back. */
     suspend fun replaceAllData(
         categories: List<CategoryEntity>,
         transactions: List<TransactionEntity>,
-        templates: List<TemplateEntity>,
-        templateItems: List<TemplateItemEntity>,
-        meta: List<com.example.exspending.data.entity.AppMetaEntity>
-    ) {
+        meta: List<AppMetaEntity>
+    ) = db.withTransaction {
         // Order matters for FK constraints.
         transactionDao.deleteAll()
-        templateItemDao.deleteAll()
-        templateDao.deleteAll()
-        getAllCategories().forEach { categoryDao.delete(it) }
+        categoryDao.deleteAll()
 
         if (categories.isNotEmpty()) categoryDao.insertAll(categories)
-        templates.forEach { templateDao.insert(it) }
-        if (templateItems.isNotEmpty()) templateItemDao.insertAll(templateItems)
         if (transactions.isNotEmpty()) transactionDao.insertAll(transactions)
         appMetaDao.deleteAll()
         if (meta.isNotEmpty()) appMetaDao.upsertAll(meta)
     }
 
     /** Clears only transactions, then inserts [transactions] (categories kept). */
-    suspend fun replaceTransactions(transactions: List<TransactionEntity>) {
+    suspend fun replaceTransactions(transactions: List<TransactionEntity>) = db.withTransaction {
         transactionDao.deleteAll()
         if (transactions.isNotEmpty()) {
             transactionDao.insertAll(transactions)
@@ -268,7 +194,7 @@ class ExspendingRepository(
 
     suspend fun findOrCreateCategory(name: String, type: CategoryType): CategoryEntity {
         categoryDao.getByName(name)?.let { return it }
-        val id = categoryDao.insert(
+        val id = upsertCategory(
             CategoryEntity(
                 name = name,
                 type = type.storageValue,

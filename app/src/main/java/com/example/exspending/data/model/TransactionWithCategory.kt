@@ -13,5 +13,8 @@ data class TransactionWithCategory(
     val categoryName: String,
 
     @ColumnInfo(name = "category_type")
-    val categoryType: String
+    val categoryType: String,
+
+    @ColumnInfo(name = "category_color_index")
+    val categoryColorIndex: Int? = null
 )

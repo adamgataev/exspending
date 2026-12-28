@@ -1,5 +1,6 @@
 package com.example.exspending.ui.transactions
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,42 +17,53 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.exspending.domain.CategoryType
-import com.example.exspending.domain.DateTimeHelper
 import com.example.exspending.domain.SpecialCategories
 import com.example.exspending.ui.components.ActionBottomBar
-import com.example.exspending.ui.theme.AccentBlue
+import com.example.exspending.ui.components.CategoryDot
+import com.example.exspending.ui.components.scrollToTopOnClick
 import com.example.exspending.ui.theme.AppBackground
 import com.example.exspending.ui.theme.ExpenseRed
 import com.example.exspending.ui.theme.IncomeGreen
@@ -59,14 +71,18 @@ import com.example.exspending.ui.theme.TextHint
 import com.example.exspending.ui.theme.TextPrimary
 import com.example.exspending.ui.theme.TextSecondary
 import com.example.exspending.ui.theme.TransferAmber
+import com.example.exspending.ui.theme.categoryColor
 import com.example.exspending.ui.util.MoneyFormat
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.ZoneOffset
+import kotlinx.coroutines.launch
 
 /** Space for action buttons + scrim so list items can scroll underneath. */
 private val ActionBarContentPadding = 72.dp
+
+private val ActionBarScrim = Brush.verticalGradient(
+    0f to Color.Transparent,
+    0.4f to AppBackground.copy(alpha = 0.45f),
+    1f to AppBackground.copy(alpha = 0.78f)
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -77,23 +93,69 @@ fun TransactionsScreen(
     onOpenTransaction: (Long) -> Unit
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
-    val templates by viewModel.templates.collectAsStateWithLifecycle()
-    var showTemplatePicker by remember { mutableStateOf(false) }
-    var pendingTemplateId by remember { mutableStateOf<Long?>(null) }
-    var applyDateTime by remember { mutableStateOf(DateTimeHelper.nowString()) }
-    var showApplyDatePicker by remember { mutableStateOf(false) }
-    var showApplyTimePicker by remember { mutableStateOf(false) }
+    val results by viewModel.results.collectAsStateWithLifecycle()
+    val visibleItems = results.items
     val currentBalance = items.firstOrNull()?.runningBalance ?: 0.0
+    val sections = remember(visibleItems) {
+        visibleItems.groupBy { it.monthKey }.values.toList()
+    }
+
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    var searching by rememberSaveable { mutableStateOf(false) }
+    var showMonthPicker by remember { mutableStateOf(false) }
+
+    // New results start at the top; returning from a transaction keeps the scroll position.
+    var scrolledForQuery by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(results.query) {
+        if (results.query != scrolledForQuery) {
+            scrolledForQuery = results.query
+            listState.scrollToItem(0)
+        }
+    }
+
+    fun closeSearch() {
+        searching = false
+        viewModel.search("")
+    }
+
+    BackHandler(enabled = searching, onBack = ::closeSearch)
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
+            if (searching) {
+                SearchTopBar(
+                    initialQuery = viewModel.typedQuery,
+                    onQueryChange = viewModel::search,
+                    onClose = ::closeSearch
+                )
+                return@Scaffold
+            }
             TopAppBar(
-                title = { Text("Transactions") },
+                title = {
+                    Text(
+                        "Transactions",
+                        modifier = Modifier.scrollToTopOnClick(listState),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 actions = {
+                    IconButton(
+                        onClick = { showMonthPicker = true },
+                        enabled = sections.isNotEmpty()
+                    ) {
+                        Icon(Icons.Default.CalendarMonth, contentDescription = "Go to month")
+                    }
+                    IconButton(onClick = { searching = true }, enabled = items.isNotEmpty()) {
+                        Icon(Icons.Default.Search, contentDescription = "Search")
+                    }
                     Text(
                         text = MoneyFormat.format(currentBalance),
-                        modifier = Modifier.padding(end = 16.dp),
+                        modifier = Modifier
+                            .scrollToTopOnClick(listState)
+                            .padding(start = 4.dp, end = 16.dp),
                         color = TextPrimary,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
@@ -112,23 +174,25 @@ fun TransactionsScreen(
                 .fillMaxSize()
                 .padding(top = padding.calculateTopPadding())
         ) {
-            if (items.isEmpty()) {
+            if (visibleItems.isEmpty()) {
                 Text(
-                    text = "No transactions yet.",
+                    text = when {
+                        items.isEmpty() -> "No transactions yet."
+                        results.query.isNotEmpty() -> "Nothing found."
+                        else -> "" // The list is about to appear.
+                    },
                     modifier = Modifier.padding(24.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )
             } else {
-                val sections = remember(items) {
-                    items.groupBy { it.monthKey }.toList()
-                }
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = ActionBarContentPadding)
                 ) {
-                    sections.forEach { (_, monthItems) ->
-                        stickyHeader {
+                    sections.forEach { monthItems ->
+                        stickyHeader(contentType = "header") {
                             Surface(color = MaterialTheme.colorScheme.background) {
                                 Column {
                                     Text(
@@ -147,7 +211,7 @@ fun TransactionsScreen(
                                 }
                             }
                         }
-                        items(monthItems, key = { it.id }) { item ->
+                        items(monthItems, key = { it.id }, contentType = { "transaction" }) { item ->
                             TransactionRow(
                                 item = item,
                                 onClick = { onOpenTransaction(item.id) }
@@ -162,15 +226,7 @@ fun TransactionsScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0f to Color.Transparent,
-                                0.4f to AppBackground.copy(alpha = 0.45f),
-                                1f to AppBackground.copy(alpha = 0.78f)
-                            )
-                        )
-                    )
+                    .background(ActionBarScrim)
             ) {
                 ActionBottomBar(
                     reserveNavigationBarSpace = false,
@@ -196,147 +252,91 @@ fun TransactionsScreen(
                     ) {
                         Text("+ Expense")
                     }
-                    Button(
-                        onClick = { showTemplatePicker = true },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AccentBlue,
-                            contentColor = AppBackground
-                        )
-                    ) {
-                        Text("+ Template")
-                    }
                 }
             }
         }
     }
 
-    if (showTemplatePicker) {
-        AlertDialog(
-            onDismissRequest = { showTemplatePicker = false },
-            title = { Text("Apply template") },
-            text = {
-                if (templates.isEmpty()) {
-                    Text("No templates yet. Create one in Settings.")
-                } else {
-                    Column {
-                        templates.forEach { template ->
-                            Text(
-                                text = template.name,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        pendingTemplateId = template.id
-                                        applyDateTime = DateTimeHelper.nowString()
-                                        showTemplatePicker = false
-                                    }
-                                    .padding(vertical = 12.dp)
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showTemplatePicker = false }) {
-                    Text("Close")
-                }
-            }
-        )
-    }
-
-    pendingTemplateId?.let { templateId ->
-        AlertDialog(
-            onDismissRequest = { pendingTemplateId = null },
-            title = { Text("Start date and time") },
-            text = {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    OutlinedTextField(
-                        value = applyDateTime,
-                        onValueChange = {},
-                        readOnly = true,
-                        enabled = true,
-                        label = { Text("Date and time") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .clickable { showApplyDatePicker = true }
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val start = runCatching { DateTimeHelper.parse(applyDateTime) }
-                            .getOrElse { DateTimeHelper.now() }
-                        viewModel.applyTemplate(templateId, start)
-                        pendingTemplateId = null
-                    }
-                ) { Text("Apply") }
-            },
-            dismissButton = {
-                TextButton(onClick = { pendingTemplateId = null }) { Text("Cancel") }
-            }
-        )
-    }
-
-    if (showApplyDatePicker) {
-        val current = runCatching { DateTimeHelper.parse(applyDateTime) }.getOrElse { DateTimeHelper.now() }
-        val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = current.toLocalDate()
-                .atStartOfDay()
-                .toInstant(ZoneOffset.UTC)
-                .toEpochMilli()
-        )
-        DatePickerDialog(
-            onDismissRequest = { showApplyDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val millis = datePickerState.selectedDateMillis ?: return@TextButton
-                        val date = Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
-                        applyDateTime = DateTimeHelper.format(LocalDateTime.of(date, current.toLocalTime()))
-                        showApplyDatePicker = false
-                        showApplyTimePicker = true
-                    }
-                ) { Text("Next") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showApplyDatePicker = false }) { Text("Cancel") }
-            }
-        ) {
-            DatePicker(state = datePickerState)
+    if (showMonthPicker && sections.isNotEmpty()) {
+        // List position of each month's header: every section is a header plus its rows.
+        val headerPositions = remember(sections) {
+            sections.runningFold(0) { position, monthItems -> position + 1 + monthItems.size }
         }
+        val shown = remember(sections) {
+            val index = headerPositions.indexOfLast { it <= listState.firstVisibleItemIndex }
+            sections[index.coerceIn(sections.indices)].first()
+        }
+        MonthPickerDialog(
+            monthsByYear = remember(sections) {
+                sections.map { it.first() }
+                    .groupBy({ it.year }, { it.month })
+                    .mapValues { (_, months) -> months.toSet() }
+            },
+            currentYear = shown.year,
+            currentMonth = shown.month,
+            onPick = { year, month ->
+                showMonthPicker = false
+                val section = sections.indexOfFirst {
+                    it.first().year == year && it.first().month == month
+                }
+                if (section >= 0) {
+                    scope.launch { listState.scrollToItem(headerPositions[section]) }
+                }
+            },
+            onDismiss = { showMonthPicker = false }
+        )
     }
+}
 
-    if (showApplyTimePicker) {
-        val current = runCatching { DateTimeHelper.parse(applyDateTime) }.getOrElse { DateTimeHelper.now() }
-        val timePickerState = rememberTimePickerState(
-            initialHour = current.hour,
-            initialMinute = current.minute,
-            is24Hour = true
-        )
-        AlertDialog(
-            onDismissRequest = { showApplyTimePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val date = current.toLocalDate()
-                        val time = LocalTime.of(timePickerState.hour, timePickerState.minute)
-                        applyDateTime = DateTimeHelper.format(LocalDateTime.of(date, time))
-                        showApplyTimePicker = false
-                    }
-                ) { Text("OK") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showApplyTimePicker = false }) { Text("Cancel") }
-            },
-            title = { Text("Time") },
-            text = { TimePicker(state = timePickerState) }
-        )
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchTopBar(
+    initialQuery: String,
+    onQueryChange: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    var text by rememberSaveable { mutableStateOf(initialQuery) }
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(Unit) {
+        // Open the keyboard for a new search, but not when returning to existing results.
+        if (text.isEmpty()) focusRequester.requestFocus()
+        // Android restored the text after closing the app in the background: search again.
+        if (text != initialQuery) onQueryChange(text)
     }
+    TopAppBar(
+        title = {
+            TextField(
+                value = text,
+                onValueChange = {
+                    text = it
+                    onQueryChange(it)
+                },
+                placeholder = { Text("Category, note, amount or date") },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester)
+            )
+        },
+        navigationIcon = {
+            IconButton(onClick = onClose) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close search")
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(
+            containerColor = MaterialTheme.colorScheme.background
+        )
+    )
 }
 
 @Composable
@@ -364,12 +364,20 @@ private fun TransactionRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
+        CategoryDot(
+            colorIndex = item.categoryColorIndex.takeUnless { item.isInitialBalance },
+            modifier = Modifier.padding(end = 12.dp)
+        )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = if (item.isInitialBalance) SpecialCategories.OPENING_BALANCE else item.categoryName,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Medium,
-                color = TextPrimary
+                color = if (item.isInitialBalance || item.categoryColorIndex == null) {
+                    TextPrimary
+                } else {
+                    categoryColor(item.categoryColorIndex)
+                }
             )
             Spacer(Modifier.height(2.dp))
             Text(

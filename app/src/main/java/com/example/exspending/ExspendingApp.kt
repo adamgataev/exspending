@@ -16,14 +16,7 @@ class ExspendingApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        val db = ExspendingDatabase.getInstance(this)
-        repository = ExspendingRepository(
-            categoryDao = db.categoryDao(),
-            transactionDao = db.transactionDao(),
-            templateDao = db.templateDao(),
-            templateItemDao = db.templateItemDao(),
-            appMetaDao = db.appMetaDao()
-        )
+        repository = ExspendingRepository(ExspendingDatabase.getInstance(this))
         appScope.launch {
             repository.ensureSeeded()
         }

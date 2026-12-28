@@ -29,8 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
-    onCategories: () -> Unit,
-    onTemplates: () -> Unit
+    onCategories: () -> Unit
 ) {
     val context = LocalContext.current
     val message by viewModel.message.collectAsStateWithLifecycle()
@@ -74,13 +73,6 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable(onClick = onCategories)
-            )
-            HorizontalDivider()
-            ListItem(
-                headlineContent = { Text("Templates") },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onTemplates)
             )
             HorizontalDivider()
             ListItem(

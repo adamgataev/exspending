@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-label="Exspending">
-  <rect width="108" height="108" rx="24" fill="#121212"/>
+  <rect width="108" height="108" rx="24" fill="#FF8A80"/>
   <rect x="34" y="32" width="40" height="12" rx="2" fill="#6DDE8C"/>
   <rect x="30" y="40" width="48" height="32" rx="6" fill="#121212" stroke="#42C3FF" stroke-width="2.5"/>
   <rect x="56" y="49" width="22" height="14" rx="4" fill="#42C3FF"/>

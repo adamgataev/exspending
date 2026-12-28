@@ -3,13 +3,12 @@ package com.example.exspending.data.excel
 import com.example.exspending.data.ExspendingRepository
 import com.example.exspending.data.entity.AppMetaEntity
 import com.example.exspending.data.entity.CategoryEntity
-import com.example.exspending.data.entity.TemplateEntity
-import com.example.exspending.data.entity.TemplateItemEntity
 import com.example.exspending.data.entity.TransactionEntity
 import com.example.exspending.domain.CategoryType
 import com.example.exspending.domain.DateTimeHelper
 import com.example.exspending.domain.SpecialCategories
 import org.dhatim.fastexcel.Workbook
+import org.dhatim.fastexcel.reader.Cell
 import org.dhatim.fastexcel.reader.ReadableWorkbook
 import org.dhatim.fastexcel.reader.Row
 import java.io.InputStream
@@ -26,12 +25,11 @@ class ExcelImportExport(
         Workbook(output, "Exspending", "1.0").use { wb ->
             writeCategories(wb, repository.getAllCategories())
             writeTransactions(wb, repository.getAllTransactions())
-            writeTemplates(wb, repository.getAllTemplates())
-            writeTemplateItems(wb, repository.getAllTemplateItems())
             writeAppMeta(wb, repository.getAllAppMeta())
         }
     }
 
+    /** Older backups also contain template sheets; those are ignored. */
     suspend fun importBackup(input: InputStream) {
         ReadableWorkbook(input).use { wb ->
             requireSheet(wb, "categories")
@@ -41,23 +39,9 @@ class ExcelImportExport(
                     id = row.longCell(0) ?: 0L,
                     name = row.stringCell(1).orEmpty(),
                     type = row.stringCell(2).orEmpty(),
-                    sortOrder = row.intCell(3) ?: 0
-                )
-            }
-            val templates = readSheet(wb, "templates") { row ->
-                TemplateEntity(
-                    id = row.longCell(0) ?: 0L,
-                    name = row.stringCell(1).orEmpty()
-                )
-            }
-            val templateItems = readSheet(wb, "template_items") { row ->
-                TemplateItemEntity(
-                    id = row.longCell(0) ?: 0L,
-                    templateId = row.longCell(1) ?: 0L,
-                    sortOrder = row.intCell(2) ?: 0,
-                    categoryId = row.longCell(3) ?: 0L,
-                    amount = row.doubleCell(4) ?: 0.0,
-                    note = row.stringCell(5)
+                    sortOrder = row.intCell(3) ?: 0,
+                    // Missing in older backups; ensureSeeded assigns a color then.
+                    colorIndex = row.intCell(4)
                 )
             }
             val transactions = readSheet(wb, "transactions") { row ->
@@ -79,8 +63,6 @@ class ExcelImportExport(
             repository.replaceAllData(
                 categories = categories,
                 transactions = transactions,
-                templates = templates,
-                templateItems = templateItems,
                 meta = meta
             )
         }
@@ -182,12 +164,14 @@ class ExcelImportExport(
         sheet.value(0, 1, "name")
         sheet.value(0, 2, "type")
         sheet.value(0, 3, "sort_order")
+        sheet.value(0, 4, "color_index")
         rows.forEachIndexed { i, row ->
             val r = i + 1
             sheet.value(r, 0, row.id)
             sheet.value(r, 1, row.name)
             sheet.value(r, 2, row.type)
             sheet.value(r, 3, row.sortOrder)
+            row.colorIndex?.let { sheet.value(r, 4, it) }
         }
     }
 
@@ -203,31 +187,6 @@ class ExcelImportExport(
             sheet.value(r, 3, row.categoryId)
             sheet.value(r, 4, row.note)
             sheet.value(r, 5, row.isInitialBalance)
-        }
-    }
-
-    private fun writeTemplates(wb: Workbook, rows: List<TemplateEntity>) {
-        val sheet = wb.newWorksheet("templates")
-        listOf("id", "name").forEachIndexed { c, h -> sheet.value(0, c, h) }
-        rows.forEachIndexed { i, row ->
-            val r = i + 1
-            sheet.value(r, 0, row.id)
-            sheet.value(r, 1, row.name)
-        }
-    }
-
-    private fun writeTemplateItems(wb: Workbook, rows: List<TemplateItemEntity>) {
-        val sheet = wb.newWorksheet("template_items")
-        listOf("id", "template_id", "sort_order", "category_id", "amount", "note")
-            .forEachIndexed { c, h -> sheet.value(0, c, h) }
-        rows.forEachIndexed { i, row ->
-            val r = i + 1
-            sheet.value(r, 0, row.id)
-            sheet.value(r, 1, row.templateId)
-            sheet.value(r, 2, row.sortOrder)
-            sheet.value(r, 3, row.categoryId)
-            sheet.value(r, 4, row.amount)
-            sheet.value(r, 5, row.note)
         }
     }
 
@@ -253,17 +212,24 @@ class ExcelImportExport(
     }
 }
 
+/**
+ * Rows end at their last filled cell and [Row.getCell] throws past it. Return null instead, because
+ * [ExcelImportExport] skips rows that throw and would silently lose them.
+ */
+private fun Row.cellOrNull(index: Int): Cell? =
+    if (index < cellCount) getCell(index) else null
+
 private fun Row.stringCell(index: Int): String? =
-    getCell(index)?.rawValue?.trim()?.takeIf { it.isNotEmpty() }
+    cellOrNull(index)?.rawValue?.trim()?.takeIf { it.isNotEmpty() }
 
 private fun Row.doubleCell(index: Int): Double? =
-    getCell(index)?.asNumber()?.toDouble()
+    cellOrNull(index)?.asNumber()?.toDouble()
         ?: stringCell(index)?.replace(",", ".")?.toDoubleOrNull()
 
 private fun Row.longCell(index: Int): Long? =
-    getCell(index)?.asNumber()?.toLong()
+    cellOrNull(index)?.asNumber()?.toLong()
         ?: stringCell(index)?.toLongOrNull()
 
 private fun Row.intCell(index: Int): Int? =
-    getCell(index)?.asNumber()?.toInt()
+    cellOrNull(index)?.asNumber()?.toInt()
         ?: stringCell(index)?.toIntOrNull()

@@ -4,13 +4,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.exspending.data.ExspendingRepository
 import com.example.exspending.domain.OverviewAggregator
+import com.example.exspending.domain.OverviewPeriodStepper
 import com.example.exspending.domain.PeriodOverview
 import java.time.LocalDate
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 
 enum class OverviewStatsMode {
     YEARLY,
@@ -38,18 +43,19 @@ class OverviewViewModel(
     repository: ExspendingRepository
 ) : ViewModel() {
 
-    private val statsMode = MutableStateFlow(OverviewStatsMode.YEARLY)
-    private val selectedYear = MutableStateFlow<Int?>(null)
-    private val selectedMonth = MutableStateFlow(LocalDate.now().monthValue)
+    /** One value, so changing year and month together never shows a period in between. */
+    private data class Selection(val mode: OverviewStatsMode, val year: Int?, val month: Int)
+
+    private val selection = MutableStateFlow(
+        Selection(OverviewStatsMode.YEARLY, year = null, month = LocalDate.now().monthValue)
+    )
 
     val ui: StateFlow<OverviewUiState> = combine(
-        repository.observeTransactionListItems(),
+        // Years only change with the data, not with the selected period.
+        repository.observeTransactionListItems().map { it to OverviewAggregator.years(it) },
         repository.observeCategories(),
-        statsMode,
-        selectedYear,
-        selectedMonth
-    ) { items, categories, mode, year, month ->
-        val years = OverviewAggregator.years(items)
+        selection
+    ) { (items, years), categories, (mode, year, month) ->
         val today = LocalDate.now()
 
         when (mode) {
@@ -94,30 +100,48 @@ class OverviewViewModel(
                 )
             }
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OverviewUiState())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OverviewUiState())
 
     fun selectStatsMode(mode: OverviewStatsMode) {
-        statsMode.value = mode
-        if (mode == OverviewStatsMode.MONTHLY) {
-            val today = LocalDate.now()
-            if (selectedYear.value == null) {
-                selectedYear.value = today.year
+        selection.update {
+            if (mode == OverviewStatsMode.MONTHLY) {
+                val today = LocalDate.now()
+                Selection(mode, year = it.year ?: today.year, month = today.monthValue)
+            } else {
+                it.copy(mode = mode)
             }
-            selectedMonth.value = today.monthValue
         }
     }
 
     fun selectYear(year: Int?) {
-        selectedYear.value = year
-        if (statsMode.value == OverviewStatsMode.MONTHLY && year != null) {
+        selection.update {
             val today = LocalDate.now()
-            if (year == today.year) {
-                selectedMonth.value = today.monthValue
-            }
+            val jumpToToday = it.mode == OverviewStatsMode.MONTHLY && year == today.year
+            it.copy(year = year, month = if (jumpToToday) today.monthValue else it.month)
         }
     }
 
     fun selectMonth(month: Int) {
-        selectedMonth.value = month.coerceIn(1, 12)
+        selection.update { it.copy(month = month.coerceIn(1, 12)) }
+    }
+
+    /** Moves to the next ([forward]) or previous period, starting from what is on screen. */
+    fun step(forward: Boolean) {
+        val shown = ui.value
+        val shownYear = shown.selectedYear
+        when (shown.statsMode) {
+            OverviewStatsMode.YEARLY -> {
+                val year = OverviewPeriodStepper.stepYear(shown.years, shownYear, forward)
+                selection.update { it.copy(year = year) }
+            }
+            OverviewStatsMode.MONTHLY -> {
+                if (shownYear == null) return
+                val (year, month) = OverviewPeriodStepper.stepMonth(
+                    shown.years, shownYear, shown.selectedMonth, forward
+                )
+                selection.update { it.copy(year = year, month = month) }
+            }
+        }
     }
 }

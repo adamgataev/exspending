@@ -28,14 +28,24 @@ class CategoriesViewModel(
     private val _remap = MutableStateFlow<RemapRequest?>(null)
     val remap: StateFlow<RemapRequest?> = _remap.asStateFlow()
 
-    fun addCategory(name: String, type: CategoryType) {
+    /** Without a (free) [colorIndex] the category gets the first color that is still free. */
+    fun addCategory(name: String, type: CategoryType, colorIndex: Int?) {
         if (name.isBlank()) return
         viewModelScope.launch {
             val order = repository.getCategories().size
             repository.upsertCategory(
-                CategoryEntity(name = name.trim(), type = type.storageValue, sortOrder = order)
+                CategoryEntity(
+                    name = name.trim(),
+                    type = type.storageValue,
+                    sortOrder = order,
+                    colorIndex = colorIndex
+                )
             )
         }
+    }
+
+    fun setColor(categoryId: Long, colorIndex: Int) {
+        viewModelScope.launch { repository.setCategoryColor(categoryId, colorIndex) }
     }
 
     fun updateCategory(category: CategoryEntity) {

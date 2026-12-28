@@ -37,6 +37,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,6 +46,8 @@ import com.example.exspending.data.entity.CategoryEntity
 import com.example.exspending.domain.CategoryType
 import com.example.exspending.domain.SpecialCategories
 import com.example.exspending.ui.components.ActionBottomBar
+import com.example.exspending.ui.components.CategoryColorPicker
+import com.example.exspending.ui.components.CategoryDot
 import com.example.exspending.ui.theme.ExpenseRed
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -59,6 +63,7 @@ fun CategoriesScreen(
     var remapExpanded by remember { mutableStateOf(false) }
     var remapTarget by remember { mutableStateOf<Long?>(null) }
     var pendingDelete by remember { mutableStateOf<CategoryEntity?>(null) }
+    var colorCategoryId by remember { mutableStateOf<Long?>(null) }
 
     val grouped = remember(categories) {
         val visible = categories.filter { it.name != SpecialCategories.OPENING_BALANCE }
@@ -105,7 +110,7 @@ fun CategoriesScreen(
                     Surface(color = MaterialTheme.colorScheme.background) {
                         Column {
                             Text(
-                                text = typeEntry.displayLabel,
+                                text = "${typeEntry.displayLabel} (${items.size})",
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 8.dp),
@@ -129,6 +134,14 @@ fun CategoriesScreen(
                             text = category.name,
                             modifier = Modifier.weight(1f)
                         )
+                        IconButton(
+                            onClick = { colorCategoryId = category.id },
+                            modifier = Modifier.semantics {
+                                contentDescription = "Change color of ${category.name}"
+                            }
+                        ) {
+                            CategoryDot(colorIndex = category.colorIndex, size = 22.dp)
+                        }
                         IconButton(onClick = { pendingDelete = category }) {
                             Icon(
                                 Icons.Default.Delete,
@@ -140,6 +153,23 @@ fun CategoriesScreen(
                 }
             }
         }
+    }
+
+    categories.firstOrNull { it.id == colorCategoryId }?.let { category ->
+        AlertDialog(
+            onDismissRequest = { colorCategoryId = null },
+            title = { Text("Color for ${category.name}") },
+            text = {
+                CategoryColorPicker(
+                    selectedIndex = category.colorIndex,
+                    others = categories.filter { it.id != category.id },
+                    onSelect = { viewModel.setColor(category.id, it) }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { colorCategoryId = null }) { Text("Done") }
+            }
+        )
     }
 
     pendingDelete?.let { category ->

@@ -6,4 +6,7 @@ object SpecialCategories {
 
     /** Legacy Dutch name from earlier installs. */
     const val OPENING_BALANCE_LEGACY = "Beginsaldo"
+
+    fun isOpeningBalance(name: String): Boolean =
+        name == OPENING_BALANCE || name == OPENING_BALANCE_LEGACY
 }

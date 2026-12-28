@@ -1,81 +1,65 @@
 # Exspending requirements
 
-Local-only personal cashflow app (Android, Kotlin, Jetpack Compose).
+What the app does and why. How the code is organized is in [CLAUDE.md](../CLAUDE.md).
 
 ## Product decisions
 
-- Single cashflow balance (no bank accounts).
-- UI language: Dutch only.
-- Code, comments, and KDoc: English.
-- Date + time with hour and minute (no seconds), Brussels wall time (`Europe/Brussels`).
-- Stored as `yyyy-MM-dd HH:mm` local strings (no timezone column).
-- No ideal budget percentages in v1.
-- Keep `minSdk` / `targetSdk` as configured in the project (37).
-- Prefer simple Room + repository + Compose code; document in English.
+- Local-only personal cashflow app: no accounts, no sync, no internet.
+- One cashflow balance; no separate bank accounts.
+- The UI is in English and always dark.
+- Date and time to the minute, in Brussels wall time (`Europe/Brussels`), stored as `yyyy-MM-dd HH:mm` text.
+- Prefer simple solutions. Features that weren't used have been removed (templates and recurring transactions).
 
-## Core entities (SQL lowercase names)
+## Data
 
 | Table | Purpose |
 |-------|---------|
-| `categories` | Flat categories with `type`: `income`, `expense`, or `transfer` |
-| `transactions` | Cash movements; `amount` always positive; direction from category type |
-| `templates` | Named sets of default transactions (“sjablonen”) |
-| `template_items` | Ordered template rows (no date/time) |
-| `recurrence_rules` | Outlook-like schedule for a template |
-| `app_meta` | Key/value app metadata |
+| `categories` | Flat list; `type` is `income`, `expense` or `transfer`; each has its own color |
+| `transactions` | Cash movements; `amount` is always positive, the category type gives the direction |
+| `app_meta` | Key/value metadata |
 
-### Initial balance (Beginsaldo)
+- Transfers (savings) lower the balance, like expenses. Investments are an expense.
+- The balance is always calculated: the opening balance plus and minus everything after it.
+- The opening balance is a special transaction. It comes from an imported backup: the app shows it, but has no screen to create, change or delete it. It isn't counted as income in Overview.
 
-- Stored as a `transactions` row with `is_initial_balance = 1`.
-- Shown at the bottom of the newest-first list.
-- Balance is always derived: initial balance ± signed amounts in `date_time` order.
+Default categories:
 
-### Default seed categories
+- Income: Salary, Investment income, Other income
+- Expense: Rent, Utilities, Internet and phone, Insurance, Subscriptions, Groceries, Eating out, Transport, Health, Shopping, Entertainment, Investments, Other
+- Transfer: Savings
 
-- Income: Salaris, Beleggingsinkomen, Overig inkomen
-- Expense: Huur, Nutsvoorzieningen, Internet en telefoon, Verzekeringen, Abonnementen, Boodschappen, Uit eten, Vervoer, Gezondheid, Shopping, Entertainment, Overig
-- Expense also includes: Beleggingen
-- Transfer: Sparen
+## Transactions
 
-## Time rules
+- Newest first, with a sticky header per month and the running balance on each row.
+- Category names have the category's color. Amounts are green (income), red (expense) or yellow (transfer).
+- **+ Income** and **+ Expense** start a new transaction at the current time. A transfer is made with **+ Expense** and a transfer category.
+- The calendar icon jumps to a month. Months without transactions can't be chosen.
+- Search is a filter on category, note, amount and date; every word has to match ("rent 2025"). It runs one second after typing stops, keeps the month headers, and shows everything again when cleared.
+- Tapping the page title or the balance scrolls to the top.
 
-| Action | Time assignment |
-|--------|-----------------|
-| Add income / expense | Now (Brussels) |
-| Apply sjabloon manually | Start = now; each next item +1 minute by `sort_order` |
-| Recurring generation | Start 13:00; each item +1 minute |
-| Legacy Excel import (date only) | Per calendar day: first row 13:00, then +1 minute |
-| Excel export | `yyyy-MM-dd HH:mm` |
+## Overview
 
-## UI
+- Yearly stats (Total, then years newest first) or monthly stats, chosen with buttons or by swiping. Months continue across years.
+- The period title stays visible while scrolling; the buttons scroll away. Tapping "Overview" scrolls to the top.
+- Yearly: totals, income vs. expenses by month (tap a month for its amounts), an expenses pie chart, and monthly averages per category.
+- Pie chart: percentages where they fit. Tapping a slice or legend item highlights it and dims the rest.
+- Monthly: totals and bars per category, always with amounts.
 
-- Screens: Transacties, Instellingen.
-- Transaction list: scrollable, month section headers, running balance.
-- Quick actions: + Inkomen, + Uitgave, + Sjabloon.
-- Full edit of date, time, category, amount, note; deletes recalculate everything via Flows.
-- Category settings: CRUD; deleting a used category requires remapping linked rows.
-- Sjablonen: ordered items without date/time; optional recurrence (daily/weekly/monthly/yearly, interval, weekdays, month day, until date).
-- Recurring occurrences generated on app start (and after rule changes) through today / until date.
-- Settings: Excel import and export.
+## Categories
 
-## Excel
+- Create, delete and recolor. Deleting a used category asks for a replacement and moves its transactions.
+- A fixed set of 30 colors, not a free color picker. A color belongs to at most one category, across all types. Categories beyond 30 are gray.
+- Section titles show the number of categories.
 
-### Export
+## Excel backup
 
-One `.xlsx` with a sheet per table (`categories`, `transactions`, `templates`, `template_items`, `recurrence_rules`, `app_meta`). Headers = SQL column names.
+- One `.xlsx` file with a sheet per table; headers are the SQL column names.
+- Import replaces all data.
+- Backups from every earlier version must stay importable. Missing colors are assigned automatically, and old template sheets are ignored.
 
-### Import
+## Non-goals
 
-1. App backup (round-trip of export sheets).
-2. Legacy file (`Datum`, `Type`, `Amount`, `Category`, `Balance`, `Notitie`):
-   - First balance value becomes Beginsaldo.
-   - Create missing categories; map Savings/Investments → `transfer`.
-   - Apply 13:00 +1 minute rule per day.
-   - Ignore remaining Balance values (recomputed in app).
-
-## Non-goals (v1)
-
-- Multi-account
-- Ideal % budgets
-- Cloud sync / auth
+- Multiple accounts
+- Budgets
+- Cloud sync or login
 - Seconds precision

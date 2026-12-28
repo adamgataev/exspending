@@ -32,8 +32,9 @@ captures/
 *.navigation/
 *.hprof
 
-# Cursor
+# AI tools (personal settings)
 .cursor/
+.claude/settings.local.json
 
 # Signing / secrets
 *.jks
@@ -58,3 +59,6 @@ Thumbs.db
 
 # Local scripts / venvs (not part of the app)
 scripts/
+
+# Exported backups contain real financial data
+*.xlsx

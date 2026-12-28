@@ -8,31 +8,23 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.exspending.data.dao.AppMetaDao
 import com.example.exspending.data.dao.CategoryDao
-import com.example.exspending.data.dao.TemplateDao
-import com.example.exspending.data.dao.TemplateItemDao
 import com.example.exspending.data.dao.TransactionDao
 import com.example.exspending.data.entity.AppMetaEntity
 import com.example.exspending.data.entity.CategoryEntity
-import com.example.exspending.data.entity.TemplateEntity
-import com.example.exspending.data.entity.TemplateItemEntity
 import com.example.exspending.data.entity.TransactionEntity
 
 @Database(
     entities = [
         CategoryEntity::class,
         TransactionEntity::class,
-        TemplateEntity::class,
-        TemplateItemEntity::class,
         AppMetaEntity::class
     ],
-    version = 2,
+    version = 4,
     exportSchema = false
 )
 abstract class ExspendingDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
     abstract fun transactionDao(): TransactionDao
-    abstract fun templateDao(): TemplateDao
-    abstract fun templateItemDao(): TemplateItemDao
     abstract fun appMetaDao(): AppMetaDao
 
     companion object {
@@ -58,6 +50,23 @@ abstract class ExspendingDatabase : RoomDatabase() {
             }
         }
 
+        /** Templates were removed; categories and transactions stay untouched. */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP TABLE IF EXISTS template_items")
+                db.execSQL("DROP TABLE IF EXISTS templates")
+            }
+        }
+
+        /** Colors stay null here; `ensureSeeded` assigns them. */
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE categories ADD COLUMN color_index INTEGER")
+            }
+        }
+
+        internal val MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+
         fun getInstance(context: Context): ExspendingDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -65,7 +74,7 @@ abstract class ExspendingDatabase : RoomDatabase() {
                     ExspendingDatabase::class.java,
                     "exspending.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(*MIGRATIONS)
                     // Prefer migration; if schema still mismatches (old debug installs), recreate.
                     .fallbackToDestructiveMigration()
                     .build()

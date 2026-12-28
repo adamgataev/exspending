@@ -38,11 +38,17 @@ interface CategoryDao {
     @Delete
     suspend fun delete(category: CategoryEntity)
 
+    @Query("DELETE FROM categories")
+    suspend fun deleteAll()
+
     @Query("SELECT COUNT(*) FROM categories")
     suspend fun count(): Int
 
-    @Query("UPDATE categories SET type = :type WHERE name = :name")
+    @Query("UPDATE categories SET type = :type WHERE name = :name AND type != :type")
     suspend fun updateTypeByName(name: String, type: String)
+
+    @Query("UPDATE categories SET color_index = :colorIndex WHERE id = :id")
+    suspend fun updateColor(id: Long, colorIndex: Int)
 
     @Query("UPDATE categories SET name = :newName WHERE name = :oldName")
     suspend fun renameByName(oldName: String, newName: String)

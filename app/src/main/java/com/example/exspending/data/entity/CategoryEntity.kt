@@ -18,5 +18,9 @@ data class CategoryEntity(
     val type: String,
 
     @ColumnInfo(name = "sort_order")
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+
+    /** Position in the category palette; null until the repository assigns one. */
+    @ColumnInfo(name = "color_index")
+    val colorIndex: Int? = null
 )

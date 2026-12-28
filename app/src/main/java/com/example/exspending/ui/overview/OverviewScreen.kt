@@ -1,6 +1,13 @@
 package com.example.exspending.ui.overview
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,18 +19,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -33,38 +42,47 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.exspending.domain.CategoryTotal
 import com.example.exspending.domain.OverviewAggregator
+import com.example.exspending.ui.components.scrollToTopOnClick
 import com.example.exspending.ui.theme.ExpenseRed
 import com.example.exspending.ui.theme.IncomeGreen
-import com.example.exspending.ui.theme.TextHint
 import com.example.exspending.ui.theme.TextPrimary
 import com.example.exspending.ui.theme.TextSecondary
 import com.example.exspending.ui.theme.TransferAmber
 import com.example.exspending.ui.util.MoneyFormat
+import kotlin.math.abs
+import kotlinx.coroutines.flow.first
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OverviewScreen(viewModel: OverviewViewModel) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     var modeExpanded by remember { mutableStateOf(false) }
-    val scrollState = rememberScrollState()
+    val scrollState = rememberLazyListState()
 
     LaunchedEffect(ui.statsMode) {
-        scrollState.scrollTo(0)
+        scrollState.scrollToItem(0)
+    }
+
+    // Otherwise the dropdown keeps its blue "focused" border after it closes.
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(modeExpanded) {
+        if (!modeExpanded) focusManager.clearFocus()
     }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                title = { Text("Overview") },
+                title = { Text("Overview", Modifier.scrollToTopOnClick(scrollState)) },
                 actions = {
                     ExposedDropdownMenuBox(
                         expanded = modeExpanded,
@@ -119,42 +137,119 @@ fun OverviewScreen(viewModel: OverviewViewModel) {
             )
         }
     ) { padding ->
-        Column(
+        LazyColumn(
+            state = scrollState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .verticalScroll(scrollState)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .horizontalSwipe(onSwipe = viewModel::step)
         ) {
-            when (ui.statsMode) {
-                OverviewStatsMode.YEARLY -> YearlyStatsContent(ui = ui, viewModel = viewModel)
-                OverviewStatsMode.MONTHLY -> MonthlyStatsContent(ui = ui, viewModel = viewModel)
+            item(key = "chips") {
+                Column(
+                    modifier = Modifier.padding(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    YearChips(
+                        years = ui.years,
+                        selectedYear = ui.selectedYear,
+                        includeTotal = ui.statsMode == OverviewStatsMode.YEARLY,
+                        onSelect = viewModel::selectYear
+                    )
+                    if (ui.statsMode == OverviewStatsMode.MONTHLY) {
+                        ChipRow(
+                            labels = OverviewAggregator.monthLabels,
+                            selectedIndex = ui.selectedMonth - 1,
+                            onSelect = { viewModel.selectMonth(it + 1) }
+                        )
+                    }
+                }
+            }
+
+            // Stays in view while scrolling, so it is always clear which period the numbers are for.
+            stickyHeader(key = "period") {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    PeriodAnimatedContent(ui, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text(
+                            text = it.period.label,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = TextPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            item(key = "stats") {
+                PeriodAnimatedContent(
+                    ui,
+                    Modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 16.dp)
+                ) { shown ->
+                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        when (shown.statsMode) {
+                            OverviewStatsMode.YEARLY -> YearlyStatsContent(shown)
+                            OverviewStatsMode.MONTHLY -> MonthlyStatsContent(shown)
+                        }
+                    }
+                }
             }
         }
     }
 }
 
+/** Slides [content] sideways when the period changes, but not when only its numbers do. */
 @Composable
-private fun YearlyStatsContent(
+private fun PeriodAnimatedContent(
     ui: OverviewUiState,
-    viewModel: OverviewViewModel
+    modifier: Modifier = Modifier,
+    content: @Composable (OverviewUiState) -> Unit
 ) {
+    AnimatedContent(
+        targetState = ui,
+        modifier = modifier,
+        transitionSpec = { periodTransition(initialState, targetState) },
+        contentKey = { it.statsMode to it.timelinePosition() },
+        label = "overviewPeriod"
+    ) { shown -> content(shown) }
+}
+
+private val SwipeThreshold = 56.dp
+
+/**
+ * Calls [onSwipe] with true for a right-to-left swipe (next) and false for left-to-right.
+ * Children that scroll sideways, such as the chip rows, keep their own drags.
+ */
+private fun Modifier.horizontalSwipe(onSwipe: (forward: Boolean) -> Unit): Modifier =
+    pointerInput(Unit) {
+        var distance = 0f
+        detectHorizontalDragGestures(
+            onDragStart = { distance = 0f },
+            onDragEnd = {
+                if (abs(distance) >= SwipeThreshold.toPx()) onSwipe(distance < 0)
+            }
+        ) { change, dragAmount ->
+            change.consume()
+            distance += dragAmount
+        }
+    }
+
+/** Left-to-right position of the shown period, matching the swipe direction. */
+private fun OverviewUiState.timelinePosition(): Int = when (statsMode) {
+    // Total first, then years newest to oldest.
+    OverviewStatsMode.YEARLY -> selectedYear?.let { -it } ?: Int.MIN_VALUE
+    OverviewStatsMode.MONTHLY -> (selectedYear ?: 0) * 12 + selectedMonth
+}
+
+private fun periodTransition(from: OverviewUiState, to: OverviewUiState): ContentTransform {
+    if (from.statsMode != to.statsMode) return fadeIn() togetherWith fadeOut()
+    val direction = if (to.timelinePosition() > from.timelinePosition()) 1 else -1
+    return (slideInHorizontally { it * direction } + fadeIn()) togetherWith
+        (slideOutHorizontally { -it * direction } + fadeOut())
+}
+
+@Composable
+private fun YearlyStatsContent(ui: OverviewUiState) {
     val period = ui.period
-    YearChips(
-        years = ui.years,
-        selectedYear = ui.selectedYear,
-        includeTotal = true,
-        onSelect = viewModel::selectYear
-    )
-
-    Text(
-        text = period.label,
-        style = MaterialTheme.typography.titleLarge,
-        color = TextPrimary,
-        fontWeight = FontWeight.SemiBold
-    )
-
     PeriodSummary(period)
 
     Spacer(Modifier.height(4.dp))
@@ -169,71 +264,42 @@ private fun YearlyStatsContent(
     )
 
     Spacer(Modifier.height(8.dp))
+    val expenseSlices = remember(period) { period.expenseByCategory.filter { it.amount > 0.0 } }
     CategoryPieChart(
         title = "Expenses by category",
-        slices = period.expenseByCategory.filter { it.amount > 0.0 }
+        slices = expenseSlices
     )
 
     val avgDivisor = OverviewAggregator.yearlyAverageDivisor(ui.selectedYear, ui.years.size)
-    CategoryAmountTable(
+    CategoryBarChart(
         title = "Income by category (monthly avg)",
         rows = OverviewAggregator.asMonthlyAverages(period.incomeByCategory, avgDivisor),
-        amountColor = IncomeGreen
+        barColor = IncomeGreen
     )
-    CategoryAmountTable(
+    Spacer(Modifier.height(8.dp))
+    CategoryBarChart(
         title = "Expenses by category (monthly avg)",
         rows = OverviewAggregator.asMonthlyAverages(period.expenseByCategory, avgDivisor),
-        amountColor = ExpenseRed
+        barColor = ExpenseRed
     )
 }
 
 @Composable
-private fun MonthlyStatsContent(
-    ui: OverviewUiState,
-    viewModel: OverviewViewModel
-) {
+private fun MonthlyStatsContent(ui: OverviewUiState) {
     val period = ui.period
-    YearChips(
-        years = ui.years,
-        selectedYear = ui.selectedYear,
-        includeTotal = false,
-        onSelect = { year -> if (year != null) viewModel.selectYear(year) }
-    )
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        OverviewAggregator.monthLabels.forEachIndexed { index, label ->
-            val month = index + 1
-            FilterChip(
-                selected = ui.selectedMonth == month,
-                onClick = { viewModel.selectMonth(month) },
-                label = { Text(label) }
-            )
-        }
-    }
-
-    Text(
-        text = period.label,
-        style = MaterialTheme.typography.titleLarge,
-        color = TextPrimary,
-        fontWeight = FontWeight.SemiBold
-    )
-
     PeriodSummary(period)
 
-    CategoryAmountTable(
+    Spacer(Modifier.height(4.dp))
+    CategoryBarChart(
         title = "Income by category",
         rows = period.incomeByCategory,
-        amountColor = IncomeGreen
+        barColor = IncomeGreen
     )
-    CategoryAmountTable(
+    Spacer(Modifier.height(8.dp))
+    CategoryBarChart(
         title = "Expenses by category",
         rows = period.expenseByCategory,
-        amountColor = ExpenseRed
+        barColor = ExpenseRed
     )
 }
 
@@ -244,24 +310,46 @@ private fun YearChips(
     includeTotal: Boolean,
     onSelect: (Int?) -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+    val options = remember(years, includeTotal) {
+        if (includeTotal) listOf(null) + years else years
+    }
+    ChipRow(
+        labels = options.map { it?.toString() ?: "Total" },
+        selectedIndex = options.indexOf(selectedYear),
+        onSelect = { onSelect(options[it]) }
+    )
+}
+
+/** Sideways scrolling chips that keep the selected one in view, also after a swipe. */
+@Composable
+private fun ChipRow(
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit
+) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(selectedIndex, labels.size) {
+        if (selectedIndex < 0) return@LaunchedEffect
+        val layout = snapshotFlow { listState.layoutInfo }
+            .first { it.totalItemsCount == labels.size && it.visibleItemsInfo.isNotEmpty() }
+        val fullyVisible = layout.visibleItemsInfo.any {
+            it.index == selectedIndex &&
+                it.offset >= layout.viewportStartOffset &&
+                it.offset + it.size <= layout.viewportEndOffset
+        }
+        // Leave the previous chip visible as a hint that there is more to the left.
+        if (!fullyVisible) listState.animateScrollToItem((selectedIndex - 1).coerceAtLeast(0))
+    }
+    LazyRow(
+        state = listState,
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (includeTotal) {
+        itemsIndexed(labels) { index, label ->
             FilterChip(
-                selected = selectedYear == null,
-                onClick = { onSelect(null) },
-                label = { Text("Total") }
-            )
-        }
-        years.forEach { year ->
-            FilterChip(
-                selected = selectedYear == year,
-                onClick = { onSelect(year) },
-                label = { Text(year.toString()) }
+                selected = index == selectedIndex,
+                onClick = { onSelect(index) },
+                label = { Text(label) }
             )
         }
     }
@@ -276,60 +364,7 @@ private fun PeriodSummary(period: com.example.exspending.domain.PeriodOverview) 
 }
 
 @Composable
-fun CategoryAmountTable(
-    title: String,
-    rows: List<CategoryTotal>,
-    amountColor: Color = TextPrimary
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = TextPrimary
-        )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                "Category",
-                style = MaterialTheme.typography.labelLarge,
-                color = TextSecondary,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                "Amount",
-                style = MaterialTheme.typography.labelLarge,
-                color = TextSecondary,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-        HorizontalDivider(color = TextHint.copy(alpha = 0.4f))
-        if (rows.isEmpty()) {
-            Text("No categories", color = TextHint)
-        } else {
-            rows.forEach { row ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(row.name, color = TextPrimary, modifier = Modifier.weight(1f))
-                    Text(
-                        MoneyFormat.format(row.amount),
-                        color = amountColor,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SummaryRow(label: String, value: String, color: androidx.compose.ui.graphics.Color) {
+private fun SummaryRow(label: String, value: String, color: Color) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween

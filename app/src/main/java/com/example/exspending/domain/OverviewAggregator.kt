@@ -15,7 +15,8 @@ data class MonthCashflow(
 
 data class CategoryTotal(
     val name: String,
-    val amount: Double
+    val amount: Double,
+    val colorIndex: Int? = null
 )
 
 data class PeriodOverview(
@@ -39,7 +40,7 @@ object OverviewAggregator {
     fun years(items: List<TransactionListItem>): List<Int> =
         items
             .filter { !it.isInitialBalance }
-            .map { DateTimeHelper.parse(it.dateTime).year }
+            .map { it.year }
             .distinct()
             .sortedDescending()
 
@@ -49,7 +50,7 @@ object OverviewAggregator {
         year: Int
     ): PeriodOverview {
         val filtered = items.filter {
-            !it.isInitialBalance && DateTimeHelper.parse(it.dateTime).year == year
+            !it.isInitialBalance && it.year == year
         }
         return build(items = filtered, categories = categories, label = "$year")
     }
@@ -69,9 +70,7 @@ object OverviewAggregator {
         month: Int
     ): PeriodOverview {
         val filtered = items.filter {
-            !it.isInitialBalance &&
-                DateTimeHelper.parse(it.dateTime).year == year &&
-                DateTimeHelper.parse(it.dateTime).monthValue == month
+            !it.isInitialBalance && it.year == year && it.month == month
         }
         return build(
             items = filtered,
@@ -99,39 +98,43 @@ object OverviewAggregator {
         var income = 0.0
         var expense = 0.0
         var transfer = 0.0
-        val monthMap = (1..12).associateWith {
-            MonthCashflow(it, monthLabels[it - 1], 0.0, 0.0, 0.0)
-        }.toMutableMap()
+        // Indexed by month - 1.
+        val monthIncome = DoubleArray(12)
+        val monthExpense = DoubleArray(12)
+        val monthTransfer = DoubleArray(12)
         val incomeCats = mutableMapOf<String, Double>()
         val expenseCats = mutableMapOf<String, Double>()
 
         items.forEach { item ->
-            val dt = DateTimeHelper.parse(item.dateTime)
-            val month = monthMap.getValue(dt.monthValue)
+            val monthIndex = item.month - 1
             when (item.categoryType) {
                 CategoryType.INCOME -> {
                     income += item.amount
-                    monthMap[dt.monthValue] = month.copy(income = month.income + item.amount)
+                    monthIncome[monthIndex] += item.amount
                     incomeCats[item.categoryName] =
                         (incomeCats[item.categoryName] ?: 0.0) + item.amount
                 }
                 CategoryType.EXPENSE -> {
                     expense += item.amount
-                    monthMap[dt.monthValue] = month.copy(expense = month.expense + item.amount)
+                    monthExpense[monthIndex] += item.amount
                     expenseCats[item.categoryName] =
                         (expenseCats[item.categoryName] ?: 0.0) + item.amount
                 }
                 CategoryType.TRANSFER -> {
                     transfer += item.amount
-                    monthMap[dt.monthValue] = month.copy(transfer = month.transfer + item.amount)
+                    monthTransfer[monthIndex] += item.amount
                 }
             }
         }
 
-        val months = if (singleMonth != null) {
-            listOf(monthMap.getValue(singleMonth))
-        } else {
-            monthMap.values.sortedBy { it.month }
+        val months = (if (singleMonth != null) singleMonth..singleMonth else 1..12).map {
+            MonthCashflow(
+                month = it,
+                label = monthLabels[it - 1],
+                income = monthIncome[it - 1],
+                expense = monthExpense[it - 1],
+                transfer = monthTransfer[it - 1]
+            )
         }
 
         return PeriodOverview(
@@ -165,6 +168,10 @@ object OverviewAggregator {
             }
             .sortedBy { it.name.lowercase() }
             .map { cat ->
-                CategoryTotal(name = cat.name, amount = totals[cat.name] ?: 0.0)
+                CategoryTotal(
+                    name = cat.name,
+                    amount = totals[cat.name] ?: 0.0,
+                    colorIndex = cat.colorIndex
+                )
             }
 }
