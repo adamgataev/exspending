@@ -19,9 +19,6 @@ object DateTimeHelper {
     val DATE_FORMAT: DateTimeFormatter =
         DateTimeFormatter.ofPattern("yyyy-MM-dd")
 
-    val MONTH_HEADER_FORMAT: DateTimeFormatter =
-        DateTimeFormatter.ofPattern("MMMM yyyy")
-
     fun now(): LocalDateTime =
         LocalDateTime.now(BRUSSELS).withSecond(0).withNano(0)
 
@@ -35,8 +32,6 @@ object DateTimeHelper {
 
     fun parseDate(value: String): LocalDate =
         LocalDate.parse(value.trim().take(10), DATE_FORMAT)
-
-    fun formatDate(date: LocalDate): String = date.format(DATE_FORMAT)
 
     fun atTime(date: LocalDate, hour: Int, minute: Int): LocalDateTime =
         LocalDateTime.of(date, LocalTime.of(hour, minute))

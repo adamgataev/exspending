@@ -23,17 +23,6 @@ interface TransactionDao {
     )
     fun observeWithCategoryDesc(): Flow<List<TransactionWithCategory>>
 
-    @Query(
-        """
-        SELECT t.*, c.name AS category_name, c.type AS category_type,
-            c.color_index AS category_color_index
-        FROM transactions t
-        INNER JOIN categories c ON c.id = t.category_id
-        ORDER BY t.date_time ASC, t.id ASC
-        """
-    )
-    suspend fun getWithCategoryAsc(): List<TransactionWithCategory>
-
     @Query("SELECT * FROM transactions ORDER BY date_time ASC, id ASC")
     suspend fun getAllAsc(): List<TransactionEntity>
 
@@ -45,9 +34,6 @@ interface TransactionDao {
 
     @Query("SELECT COUNT(*) FROM transactions WHERE category_id = :categoryId")
     suspend fun countByCategory(categoryId: Long): Int
-
-    @Query("SELECT COUNT(*) FROM transactions WHERE is_initial_balance = 0")
-    suspend fun countNonInitial(): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(transaction: TransactionEntity): Long

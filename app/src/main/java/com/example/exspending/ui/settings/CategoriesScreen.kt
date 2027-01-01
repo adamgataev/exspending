@@ -1,15 +1,15 @@
 package com.example.exspending.ui.settings
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
@@ -25,8 +25,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -48,9 +46,13 @@ import com.example.exspending.domain.SpecialCategories
 import com.example.exspending.ui.components.ActionBottomBar
 import com.example.exspending.ui.components.CategoryColorPicker
 import com.example.exspending.ui.components.CategoryDot
+import com.example.exspending.ui.components.GlassScaffold
+import com.example.exspending.ui.components.PinnedHeader
+import com.example.exspending.ui.components.PinnedHeaderSlot
+import com.example.exspending.ui.components.glassTopAppBarColors
 import com.example.exspending.ui.theme.ExpenseRed
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CategoriesScreen(
     viewModel: CategoriesViewModel,
@@ -75,8 +77,14 @@ fun CategoriesScreen(
         }
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    val listState = rememberLazyListState()
+    val pinnedType = remember(listState, grouped) {
+        // Every group is a header plus its categories.
+        val positions = grouped.runningFold(0) { position, (_, items) -> position + 1 + items.size }
+        PinnedHeader(listState, positions.zip(grouped))
+    }
+
+    GlassScaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Categories") },
@@ -84,11 +92,17 @@ fun CategoriesScreen(
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                }
+                },
+                colors = glassTopAppBarColors()
             )
         },
+        pinnedHeader = {
+            PinnedHeaderSlot(pinnedType) { (type, items) ->
+                TypeHeader(type, items.size, Modifier.padding(horizontal = 16.dp))
+            }
+        },
         bottomBar = {
-            ActionBottomBar(reserveNavigationBarSpace = true) {
+            ActionBottomBar {
                 Button(
                     onClick = onCreate,
                     modifier = Modifier.fillMaxWidth()
@@ -99,29 +113,17 @@ fun CategoriesScreen(
         }
     ) { padding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp),
+                .padding(bottom = padding.calculateBottomPadding()),
+            contentPadding = PaddingValues(
+                start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             grouped.forEach { (typeEntry, items) ->
-                stickyHeader {
-                    Surface(color = MaterialTheme.colorScheme.background) {
-                        Column {
-                            Text(
-                                text = "${typeEntry.displayLabel} (${items.size})",
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            HorizontalDivider()
-                        }
-                    }
-                }
+                item { TypeHeader(typeEntry, items.size) }
                 items(items, key = { it.id }) { category ->
                     Row(
                         modifier = Modifier
@@ -252,5 +254,21 @@ fun CategoriesScreen(
                 TextButton(onClick = viewModel::cancelRemap) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun TypeHeader(type: CategoryType, count: Int, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(
+            text = "${type.displayLabel} ($count)",
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary
+        )
+        HorizontalDivider()
     }
 }

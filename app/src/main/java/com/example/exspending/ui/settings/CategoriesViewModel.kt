@@ -48,10 +48,6 @@ class CategoriesViewModel(
         viewModelScope.launch { repository.setCategoryColor(categoryId, colorIndex) }
     }
 
-    fun updateCategory(category: CategoryEntity) {
-        viewModelScope.launch { repository.upsertCategory(category) }
-    }
-
     fun requestDelete(category: CategoryEntity) {
         viewModelScope.launch {
             val usage = repository.categoryUsageCount(category.id)

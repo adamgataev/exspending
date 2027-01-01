@@ -1,8 +1,11 @@
 package com.example.exspending.domain
 
+import androidx.compose.ui.graphics.Color
 import com.example.exspending.data.CategorySeed
 import com.example.exspending.data.entity.CategoryEntity
 import com.example.exspending.ui.theme.CategoryPalette
+import com.example.exspending.ui.theme.categoryColor
+import com.example.exspending.ui.theme.colorIndexOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -39,6 +42,32 @@ class CategoryColorsTest {
             CategoryColors.assignMissing(listOf(invalid, duplicate, kept, opening))
         )
         assertTrue(CategoryColors.assignMissing(listOf(opening, kept)).isEmpty())
+    }
+
+    @Test
+    fun customColors_areKept_butNotSharedByTwoCategories() {
+        val black = CategoryColors.custom(0x000000)
+        val white = CategoryColors.custom(0xFFFFFF)
+        assertEquals(0xFFFFFF, CategoryColors.customRgb(white))
+        assertNull(CategoryColors.customRgb(CategoryColors.COUNT - 1))
+        assertNull(CategoryColors.customRgb(white + 1))
+
+        val first = expense(1, colorIndex = black)
+        val second = expense(2, colorIndex = white)
+        val duplicate = expense(3, colorIndex = black)
+        assertEquals(
+            listOf(duplicate.copy(colorIndex = 0)),
+            CategoryColors.assignMissing(listOf(first, second, duplicate))
+        )
+        assertEquals(0, CategoryColors.firstFree(listOf(first, second)))
+    }
+
+    @Test
+    fun colorIndexOf_usesThePalettePosition_orStoresTheColorItself() {
+        assertEquals(4, colorIndexOf(CategoryPalette[4]))
+        val mixed = Color(0xFF123456)
+        assertEquals(CategoryColors.custom(0x123456), colorIndexOf(mixed))
+        assertEquals(mixed, categoryColor(colorIndexOf(mixed)))
     }
 
     @Test

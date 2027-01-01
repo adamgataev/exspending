@@ -8,7 +8,7 @@ Built with Kotlin, Jetpack Compose (Material 3) and Room. Requires Android 8.0 (
 
 - **Transactions:** list grouped by month with a running balance, a jump-to-month picker, and search on category, note, amount or date.
 - **Overview:** yearly and monthly stats with income vs. expenses per month, an expenses pie chart and bars per category. Swipe to move between periods.
-- **Categories:** income, expense and transfer categories, each with its own color from a fixed set of 30.
+- **Categories:** income, expense and transfer categories, each with its own color: one of 30, or one you mix yourself.
 - **Backup:** export everything to an Excel file and import it again, for example on a new phone.
 
 ## Build

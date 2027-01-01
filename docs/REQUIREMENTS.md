@@ -7,6 +7,9 @@ What the app does and why. How the code is organized is in [CLAUDE.md](../CLAUDE
 - Local-only personal cashflow app: no accounts, no sync, no internet.
 - One cashflow balance; no separate bank accounts.
 - The UI is in English and always dark.
+- Amounts are shown the European way, whatever the phone's language is: € in front, a decimal comma, two decimals and no thousands separator (€1234,56). Chart axes use a short form (€1,5k).
+- In the amount field a typed point becomes a comma. Saving and searching accept both.
+- The tabs are in a floating frosted glass bar with icons only, and the top bar is frosted glass too. Pages scroll behind both. Before Android 12 the bars are nearly opaque, because those versions can't blur.
 - Date and time to the minute, in Brussels wall time (`Europe/Brussels`), stored as `yyyy-MM-dd HH:mm` text.
 - Prefer simple solutions. Features that weren't used have been removed (templates and recurring transactions).
 
@@ -48,13 +51,13 @@ Default categories:
 ## Categories
 
 - Create, delete and recolor. Deleting a used category asks for a replacement and moves its transactions.
-- A fixed set of 30 colors, not a free color picker. A color belongs to at most one category, across all types. Categories beyond 30 are gray.
+- 30 ready-made colors, and a color picker to mix any other. A color belongs to at most one category, across all types. New categories get a free ready-made color; when all 30 are taken they are gray until the user picks one.
 - Section titles show the number of categories.
 
 ## Excel backup
 
-- One `.xlsx` file with a sheet per table; headers are the SQL column names.
-- Import replaces all data.
+- One `.xlsx` file with a sheet per table; headers are the SQL column names. Amounts are real numbers, not text.
+- Import replaces all data, after a warning that the user can cancel.
 - Backups from every earlier version must stay importable. Missing colors are assigned automatically, and old template sheets are ignored.
 
 ## Non-goals

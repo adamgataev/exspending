@@ -29,7 +29,9 @@ class TransactionSearchTest {
         assertEquals(listOf(3L), search("christmas"))
         assertEquals(listOf(1L, 2L), search("november"))
         assertEquals(listOf(3L), search("2025-12-24"))
-        assertEquals(listOf(3L), search("82,35"))
+        for (amount in listOf("82,35", "82.35", "€82,35", "€82.35")) {
+            assertEquals(listOf(3L), search(amount))
+        }
         assertEquals(listOf(1L), search("€750"))
     }
 

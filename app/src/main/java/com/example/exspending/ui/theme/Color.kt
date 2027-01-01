@@ -1,6 +1,9 @@
 package com.example.exspending.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import com.example.exspending.domain.CategoryColors
 
 /** App background / surface base. */
 val AppBackground = Color(0xFF121212)
@@ -62,8 +65,21 @@ val CategoryPalette = listOf(
 )
 
 /** Neutral gray when there is no color, such as for the opening balance. */
-fun categoryColor(colorIndex: Int?): Color =
-    colorIndex?.let(CategoryPalette::getOrNull) ?: TextHint
+fun categoryColor(colorIndex: Int?): Color {
+    if (colorIndex == null) return TextHint
+    CategoryColors.customRgb(colorIndex)?.let { return Color(0xFF000000.toInt() or it) }
+    return CategoryPalette.getOrNull(colorIndex) ?: TextHint
+}
+
+/** Color for text or an icon on top of [color]. */
+fun contentColorOn(color: Color): Color =
+    if (color.luminance() > 0.15f) AppBackground else Color.White
+
+/** The index to store for [color]: its palette position, or a custom color. */
+fun colorIndexOf(color: Color): Int {
+    val position = CategoryPalette.indexOf(color)
+    return if (position >= 0) position else CategoryColors.custom(color.toArgb())
+}
 
 val SurfaceElevated = Color(0xFF1E1E1E)
 val OutlineMuted = Color(0xFF49454F)

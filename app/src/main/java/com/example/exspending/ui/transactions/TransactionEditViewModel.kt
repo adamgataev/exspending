@@ -8,6 +8,8 @@ import com.example.exspending.data.entity.TransactionEntity
 import com.example.exspending.domain.CategoryType
 import com.example.exspending.domain.SpecialCategories
 import com.example.exspending.domain.DateTimeHelper
+import com.example.exspending.ui.util.MoneyFormat
+import com.example.exspending.ui.util.withDecimalComma
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -58,7 +60,7 @@ class TransactionEditViewModel(
             _ui.value = TransactionEditUiState(
                 id = tx.id,
                 dateTime = tx.dateTime,
-                amountText = tx.amount.toString(),
+                amountText = MoneyFormat.formatForInput(tx.amount),
                 note = tx.note.orEmpty(),
                 categoryId = tx.categoryId,
                 preferredType = CategoryType.fromStorage(category?.type ?: CategoryType.EXPENSE.storageValue),
@@ -73,7 +75,7 @@ class TransactionEditViewModel(
     }
 
     fun updateAmount(value: String) {
-        _ui.value = _ui.value.copy(amountText = value)
+        _ui.value = _ui.value.copy(amountText = value.withDecimalComma())
     }
 
     fun updateNote(value: String) {
@@ -93,7 +95,7 @@ class TransactionEditViewModel(
     fun save(onDone: () -> Unit) {
         viewModelScope.launch {
             val state = _ui.value
-            val amount = state.amountText.replace(",", ".").toDoubleOrNull() ?: return@launch
+            val amount = MoneyFormat.parse(state.amountText) ?: return@launch
             val categoryId = state.categoryId ?: return@launch
             // Validate datetime format.
             runCatching { DateTimeHelper.parse(state.dateTime) }.getOrNull() ?: return@launch

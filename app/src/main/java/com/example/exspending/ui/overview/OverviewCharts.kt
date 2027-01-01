@@ -36,7 +36,6 @@ import androidx.compose.ui.unit.sp
 import com.example.exspending.domain.CategoryTotal
 import com.example.exspending.domain.MonthCashflow
 import com.example.exspending.domain.PieGeometry
-import com.example.exspending.ui.theme.AppBackground
 import com.example.exspending.ui.theme.ExpenseRed
 import com.example.exspending.ui.theme.IncomeGreen
 import com.example.exspending.ui.theme.SurfaceElevated
@@ -44,6 +43,7 @@ import com.example.exspending.ui.theme.TextHint
 import com.example.exspending.ui.theme.TextPrimary
 import com.example.exspending.ui.theme.TextSecondary
 import com.example.exspending.ui.theme.categoryColor
+import com.example.exspending.ui.theme.contentColorOn
 import com.example.exspending.ui.util.MoneyFormat
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -70,7 +70,7 @@ fun MonthlyCashflowChart(
     }
     val tickStep = maxValue / Y_TICK_COUNT
     val tickLabels = remember(maxValue) {
-        List(Y_TICK_COUNT + 1) { formatAxisTick(tickStep * it) }
+        List(Y_TICK_COUNT + 1) { MoneyFormat.formatShort(tickStep * it) }
     }
     val labelPaint = remember { axisPaint(android.graphics.Paint.Align.RIGHT, 26f) }
     val monthPaint = remember { axisPaint(android.graphics.Paint.Align.CENTER, 28f) }
@@ -264,19 +264,6 @@ private fun niceCeiling(value: Double): Double {
     return ceil(value / niceStep) * niceStep
 }
 
-private fun formatAxisTick(value: Double): String {
-    if (value == 0.0) return "€0"
-    if (value >= 1_000_000) {
-        val m = value / 1_000_000
-        return if (m % 1.0 == 0.0) "€${m.toInt()}M" else "€${"%.1f".format(m)}M"
-    }
-    if (value >= 1_000) {
-        val k = value / 1_000
-        return if (k % 1.0 == 0.0) "€${k.toInt()}k" else "€${"%.1f".format(k)}k"
-    }
-    return MoneyFormat.format(value)
-}
-
 /**
  * Pie with a legend. Tapping a slice or its legend item highlights it, dims the others and shows
  * its share; tapping it again clears the selection. Slices show their share when it fits.
@@ -295,7 +282,6 @@ fun CategoryPieChart(
     var selectedIndex by remember(slices) { mutableStateOf<Int?>(null) }
     val sharePaint = remember {
         axisPaint(android.graphics.Paint.Align.CENTER, 0f).apply {
-            color = AppBackground.toArgb()
             isFakeBoldText = true
         }
     }
@@ -340,6 +326,7 @@ fun CategoryPieChart(
                     val fits = sharePaint.measureText(label) + 6.dp.toPx() <= availableWidth
                     if (fits && !isDimmed(index)) {
                         val middle = Math.toRadians((startAngle + sweep / 2).toDouble())
+                        sharePaint.color = contentColorOn(categoryColor(slice.colorIndex)).toArgb()
                         drawContext.canvas.nativeCanvas.drawText(
                             label,
                             center.x + (cos(middle) * labelRadius).toFloat(),

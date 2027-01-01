@@ -61,8 +61,6 @@ class ExspendingRepository(
         }
     }
 
-    suspend fun hasNonInitialTransactions(): Boolean = transactionDao.countNonInitial() > 0
-
     fun observeCategories(): Flow<List<CategoryEntity>> = categoryDao.observeAll()
 
     suspend fun getCategories(): List<CategoryEntity> = categoryDao.getAll()

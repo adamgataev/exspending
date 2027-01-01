@@ -1,8 +1,6 @@
 package com.example.exspending.ui.transactions
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,20 +21,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -63,8 +54,13 @@ import com.example.exspending.domain.CategoryType
 import com.example.exspending.domain.SpecialCategories
 import com.example.exspending.ui.components.ActionBottomBar
 import com.example.exspending.ui.components.CategoryDot
+import com.example.exspending.ui.components.GlassButton
+import com.example.exspending.ui.components.GlassScaffold
+import com.example.exspending.ui.components.PinnedHeader
+import com.example.exspending.ui.components.PinnedHeaderSlot
+import com.example.exspending.ui.components.glassTopAppBarColors
+import com.example.exspending.ui.components.navigationBarClearance
 import com.example.exspending.ui.components.scrollToTopOnClick
-import com.example.exspending.ui.theme.AppBackground
 import com.example.exspending.ui.theme.ExpenseRed
 import com.example.exspending.ui.theme.IncomeGreen
 import com.example.exspending.ui.theme.TextHint
@@ -75,16 +71,10 @@ import com.example.exspending.ui.theme.categoryColor
 import com.example.exspending.ui.util.MoneyFormat
 import kotlinx.coroutines.launch
 
-/** Space for action buttons + scrim so list items can scroll underneath. */
+/** Space for the action buttons, so list items can scroll underneath. */
 private val ActionBarContentPadding = 72.dp
 
-private val ActionBarScrim = Brush.verticalGradient(
-    0f to Color.Transparent,
-    0.4f to AppBackground.copy(alpha = 0.45f),
-    1f to AppBackground.copy(alpha = 0.78f)
-)
-
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionsScreen(
     viewModel: TransactionsViewModel,
@@ -121,8 +111,15 @@ fun TransactionsScreen(
 
     BackHandler(enabled = searching, onBack = ::closeSearch)
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    // List position of each month's header: every section is a header plus its rows.
+    val headerPositions = remember(sections) {
+        sections.runningFold(0) { position, monthItems -> position + 1 + monthItems.size }
+    }
+    val pinnedMonth = remember(listState, sections) {
+        PinnedHeader(listState, headerPositions.zip(sections.map { it.first().monthHeader }))
+    }
+
+    GlassScaffold(
         topBar = {
             if (searching) {
                 SearchTopBar(
@@ -130,7 +127,7 @@ fun TransactionsScreen(
                     onQueryChange = viewModel::search,
                     onClose = ::closeSearch
                 )
-                return@Scaffold
+                return@GlassScaffold
             }
             TopAppBar(
                 title = {
@@ -161,19 +158,18 @@ fun TransactionsScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = TextPrimary,
-                    actionIconContentColor = TextPrimary
-                )
+                colors = glassTopAppBarColors()
             )
+        },
+        pinnedHeader = { PinnedHeaderSlot(pinnedMonth) { MonthHeader(it) } },
+        bottomBar = { backdrop ->
+            ActionBottomBar(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassButton("+ Income", IncomeGreen, onAddIncome, backdrop, Modifier.weight(1f))
+                GlassButton("+ Expense", ExpenseRed, onAddExpense, backdrop, Modifier.weight(1f))
+            }
         }
     ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = padding.calculateTopPadding())
-        ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             if (visibleItems.isEmpty()) {
                 Text(
                     text = when {
@@ -181,7 +177,7 @@ fun TransactionsScreen(
                         results.query.isNotEmpty() -> "Nothing found."
                         else -> "" // The list is about to appear.
                     },
-                    modifier = Modifier.padding(24.dp),
+                    modifier = Modifier.padding(padding).padding(24.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary
                 )
@@ -189,27 +185,14 @@ fun TransactionsScreen(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = ActionBarContentPadding)
+                    contentPadding = PaddingValues(
+                        top = padding.calculateTopPadding(),
+                        bottom = ActionBarContentPadding + navigationBarClearance()
+                    )
                 ) {
                     sections.forEach { monthItems ->
-                        stickyHeader(contentType = "header") {
-                            Surface(color = MaterialTheme.colorScheme.background) {
-                                Column {
-                                    Text(
-                                        text = monthItems.first().monthHeader.replaceFirstChar {
-                                            it.uppercase()
-                                        },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    HorizontalDivider()
-                                }
-                            }
+                        item(contentType = "header") {
+                            MonthHeader(monthItems.first().monthHeader)
                         }
                         items(monthItems, key = { it.id }, contentType = { "transaction" }) { item ->
                             TransactionRow(
@@ -221,47 +204,10 @@ fun TransactionsScreen(
                     }
                 }
             }
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .background(ActionBarScrim)
-            ) {
-                ActionBottomBar(
-                    reserveNavigationBarSpace = false,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = onAddIncome,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = IncomeGreen,
-                            contentColor = AppBackground
-                        )
-                    ) {
-                        Text("+ Income")
-                    }
-                    Button(
-                        onClick = onAddExpense,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = ExpenseRed,
-                            contentColor = AppBackground
-                        )
-                    ) {
-                        Text("+ Expense")
-                    }
-                }
-            }
         }
     }
 
     if (showMonthPicker && sections.isNotEmpty()) {
-        // List position of each month's header: every section is a header plus its rows.
-        val headerPositions = remember(sections) {
-            sections.runningFold(0) { position, monthItems -> position + 1 + monthItems.size }
-        }
         val shown = remember(sections) {
             val index = headerPositions.indexOfLast { it <= listState.firstVisibleItemIndex }
             sections[index.coerceIn(sections.indices)].first()
@@ -333,10 +279,25 @@ private fun SearchTopBar(
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close search")
             }
         },
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = MaterialTheme.colorScheme.background
-        )
+        colors = glassTopAppBarColors()
     )
+}
+
+@Composable
+private fun MonthHeader(label: String) {
+    Column {
+        Text(
+            text = label,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.Center
+        )
+        HorizontalDivider()
+    }
 }
 
 @Composable

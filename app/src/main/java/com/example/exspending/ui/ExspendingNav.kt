@@ -1,20 +1,20 @@
 package com.example.exspending.ui
 
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.InsertChart
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.outlined.InsertChart
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -26,6 +26,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.exspending.data.ExspendingRepository
 import com.example.exspending.domain.CategoryType
+import com.example.exspending.ui.components.GlassNavigationBar
+import com.example.exspending.ui.components.NavigationTab
+import com.example.exspending.ui.components.glassSource
+import com.example.exspending.ui.components.rememberGlassBackdrop
 import com.example.exspending.ui.overview.OverviewScreen
 import com.example.exspending.ui.overview.OverviewViewModel
 import com.example.exspending.ui.settings.CategoriesScreen
@@ -53,6 +57,16 @@ private object Routes {
     }
 }
 
+private val Tabs = listOf(
+    NavigationTab(
+        Routes.TRANSACTIONS, "Transactions", Icons.Filled.Payments, Icons.Outlined.Payments
+    ),
+    NavigationTab(
+        Routes.OVERVIEW, "Overview", Icons.Filled.InsertChart, Icons.Outlined.InsertChart
+    ),
+    NavigationTab(Routes.SETTINGS, "Settings", Icons.Filled.Settings, Icons.Outlined.Settings)
+)
+
 @Composable
 fun ExspendingNav(repository: ExspendingRepository) {
     val navController = rememberNavController()
@@ -60,95 +74,14 @@ fun ExspendingNav(repository: ExspendingRepository) {
     val factory = remember(repository) { AppViewModelFactory(repository) }
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route.orEmpty()
-    val showBottomBar = currentRoute == Routes.TRANSACTIONS ||
-        currentRoute == Routes.OVERVIEW ||
-        currentRoute == Routes.SETTINGS
+    val background = MaterialTheme.colorScheme.background
+    val backdrop = rememberGlassBackdrop(background)
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            if (showBottomBar) {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.TRANSACTIONS,
-                        onClick = {
-                            navController.navigate(Routes.TRANSACTIONS) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = {
-                            Icon(
-                                Icons.Filled.Payments,
-                                contentDescription = null,
-                                tint = if (currentRoute == Routes.TRANSACTIONS) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        },
-                        label = { Text("Transactions") }
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.OVERVIEW,
-                        onClick = {
-                            navController.navigate(Routes.OVERVIEW) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = {
-                            Icon(
-                                Icons.Default.BarChart,
-                                contentDescription = null,
-                                tint = if (currentRoute == Routes.OVERVIEW) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        },
-                        label = { Text("Overview") }
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.SETTINGS,
-                        onClick = {
-                            navController.navigate(Routes.SETTINGS) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = {
-                            Icon(
-                                Icons.Default.Settings,
-                                contentDescription = null,
-                                tint = if (currentRoute == Routes.SETTINGS) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
-                            )
-                        },
-                        label = { Text("Settings") }
-                    )
-                }
-            }
-        }
-    ) { padding ->
+    Box(modifier = Modifier.fillMaxSize().background(background)) {
         NavHost(
             navController = navController,
             startDestination = Routes.TRANSACTIONS,
-            modifier = Modifier.padding(padding)
+            modifier = Modifier.fillMaxSize().glassSource(backdrop)
         ) {
             composable(Routes.TRANSACTIONS) {
                 val vm: TransactionsViewModel = viewModel(factory = factory)
@@ -215,6 +148,25 @@ fun ExspendingNav(repository: ExspendingRepository) {
                     onBack = { navController.popBackStack() }
                 )
             }
+        }
+
+        // Outside the glassSource, or the bar would draw itself.
+        if (Tabs.any { it.route == currentRoute }) {
+            GlassNavigationBar(
+                tabs = Tabs,
+                currentRoute = currentRoute,
+                onSelect = { tab ->
+                    navController.navigate(tab.route) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                },
+                backdrop = backdrop,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
         }
     }
 }

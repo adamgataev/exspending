@@ -3,7 +3,6 @@ package com.example.exspending.ui.transactions
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.exspending.data.ExspendingRepository
-import com.example.exspending.domain.CategoryType
 import com.example.exspending.domain.TransactionSearch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,7 +25,7 @@ data class SearchResults(
 )
 
 class TransactionsViewModel(
-    private val repository: ExspendingRepository
+    repository: ExspendingRepository
 ) : ViewModel() {
 
     val items: StateFlow<List<TransactionListItem>> =
@@ -58,12 +57,6 @@ class TransactionsViewModel(
                 delay(SEARCH_PAUSE_MS)
                 appliedQuery.value = query
             }
-        }
-    }
-
-    fun defaultCategoryIdFor(type: CategoryType, onReady: (Long?) -> Unit) {
-        viewModelScope.launch {
-            onReady(repository.getCategoriesByType(type).firstOrNull()?.id)
         }
     }
 }

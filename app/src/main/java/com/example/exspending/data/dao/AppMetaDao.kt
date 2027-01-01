@@ -11,12 +11,6 @@ interface AppMetaDao {
     @Query("SELECT * FROM app_meta")
     suspend fun getAll(): List<AppMetaEntity>
 
-    @Query("SELECT value FROM app_meta WHERE `key` = :key LIMIT 1")
-    suspend fun get(key: String): String?
-
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(meta: AppMetaEntity)
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<AppMetaEntity>)
 

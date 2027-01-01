@@ -4,7 +4,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -24,15 +23,12 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
@@ -49,8 +45,9 @@ import com.example.exspending.domain.CategoryType
 import com.example.exspending.domain.DateTimeHelper
 import com.example.exspending.domain.SpecialCategories
 import com.example.exspending.ui.components.ActionBottomBar
+import com.example.exspending.ui.components.GlassScaffold
+import com.example.exspending.ui.components.glassTopAppBarColors
 import com.example.exspending.ui.theme.ExpenseRed
-import com.example.exspending.ui.theme.TextPrimary
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -106,8 +103,7 @@ fun TransactionEditScreen(
     }
     val selectedCategory = categories.firstOrNull { it.id == ui.categoryId }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    GlassScaffold(
         topBar = {
             TopAppBar(
                 title = {
@@ -142,15 +138,12 @@ fun TransactionEditScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = TextPrimary
-                )
+                colors = glassTopAppBarColors()
             )
         },
         bottomBar = {
             if (ui.loaded && editing) {
-                ActionBottomBar(reserveNavigationBarSpace = true) {
+                ActionBottomBar {
                     Button(
                         onClick = { viewModel.save(onBack) },
                         modifier = Modifier.fillMaxWidth()
@@ -161,13 +154,14 @@ fun TransactionEditScreen(
             }
         }
     ) { padding ->
-        if (!ui.loaded) return@Scaffold
+        if (!ui.loaded) return@GlassScaffold
 
         Column(
             modifier = Modifier
-                .padding(padding)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+                .padding(bottom = padding.calculateBottomPadding())
+                .verticalScroll(rememberScrollState())
+                .padding(top = padding.calculateTopPadding())
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {

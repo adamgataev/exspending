@@ -6,9 +6,12 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.example.exspending.data.entity.CategoryEntity
 import com.example.exspending.data.entity.TransactionEntity
 import com.example.exspending.data.excel.ExcelImportExport
+import com.example.exspending.domain.CategoryColors
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.dhatim.fastexcel.Workbook
+import org.dhatim.fastexcel.reader.CellType
+import org.dhatim.fastexcel.reader.ReadableWorkbook
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -62,6 +65,12 @@ class ExspendingRepositoryTest {
         val before = snapshot()
         val backup = ByteArrayOutputStream().also { ExcelImportExport(repository).exportBackup(it) }
 
+        ReadableWorkbook(ByteArrayInputStream(backup.toByteArray())).use { workbook ->
+            val rows = workbook.findSheet("transactions").get().read().drop(1)
+            assertEquals(3, rows.size)
+            rows.forEach { assertEquals(CellType.NUMBER, it.getCell(2).type) }
+        }
+
         val badTransaction =
             TransactionEntity(dateTime = "2025-01-01 10:00", amount = 1.0, categoryId = 12345)
         val result = runCatching {
@@ -98,7 +107,10 @@ class ExspendingRepositoryTest {
             sheet(
                 "transactions",
                 listOf("id", "date_time", "amount", "category_id", "note", "is_initial_balance"),
-                listOf(3, "2025-01-01 10:00", 12.5, 7, null, 0)
+                listOf(3, "2025-01-01 10:00", 12.5, 7, null, 0),
+                listOf(4, "2025-01-02 10:00", 1234.56, 7, "was 12.50", 0),
+                listOf(5, "2025-01-03 10:00", 750, 7, null, 0),
+                listOf(6, "2025-01-04 10:00", 0.1, 7, null, 0)
             )
             sheet("templates", listOf("id", "name"), listOf(1, "Monthly"))
             sheet(
@@ -112,7 +124,12 @@ class ExspendingRepositoryTest {
         ExcelImportExport(repository).importBackup(ByteArrayInputStream(backup.toByteArray()))
 
         assertEquals(
-            listOf(TransactionEntity(3, "2025-01-01 10:00", 12.5, 7, null, 0)),
+            listOf(
+                TransactionEntity(3, "2025-01-01 10:00", 12.5, 7, null, 0),
+                TransactionEntity(4, "2025-01-02 10:00", 1234.56, 7, "was 12.50", 0),
+                TransactionEntity(5, "2025-01-03 10:00", 750.0, 7, null, 0),
+                TransactionEntity(6, "2025-01-04 10:00", 0.1, 7, null, 0)
+            ),
             repository.getAllTransactions()
         )
         // Backups from before colors existed get them on import.
@@ -126,7 +143,10 @@ class ExspendingRepositoryTest {
         assertEquals(seeded.size, seeded.mapNotNull { it.colorIndex }.toSet().size)
 
         repository.setCategoryColor(categoryId("Rent"), 19)
+        val custom = CategoryColors.custom(0xABCDEF)
+        repository.setCategoryColor(categoryId("Salary"), custom)
         val chosen = repository.getCategories()
+        assertEquals(custom, chosen.first { it.name == "Salary" }.colorIndex)
         assertEquals(19, chosen.first { it.name == "Rent" }.colorIndex)
         repository.setCategoryColor(categoryId("Health"), 19)
         repository.ensureSeeded()
@@ -134,6 +154,7 @@ class ExspendingRepositoryTest {
 
         val backup = ByteArrayOutputStream().also { ExcelImportExport(repository).exportBackup(it) }
         repository.setCategoryColor(categoryId("Rent"), 18)
+        repository.setCategoryColor(categoryId("Salary"), 20)
         ExcelImportExport(repository).importBackup(ByteArrayInputStream(backup.toByteArray()))
         assertEquals(chosen, repository.getCategories())
     }

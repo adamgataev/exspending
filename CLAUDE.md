@@ -22,10 +22,11 @@ A fresh clone builds and tests without `keystore.properties`; only `assembleRele
 
 ## Status and history
 
-In daily use on the owner's phone with real financial data, installed as a signed release APK (no Play Store). Protecting existing data and old backups matters more than anything else here.
+In daily use with real financial data, installed as a signed release APK (no Play Store). Protecting existing data and old backups matters more than anything else here.
 
 - **Nov 2026, database version 2:** first release. It still had templates (named sets of default transactions). UI and default categories had already moved from Dutch to English.
-- **Dec 2026, database version 4:** templates removed, category colors added, transaction search and month picker added, Overview reworked. Released without raising `versionCode`, which is still 1; raise it for the next release.
+- **Dec 2026, database version 4:** templates removed, category colors added, transaction search and month picker added, Overview reworked. Released with `versionCode` 1, like the first release.
+- **Jan 2027, `versionCode` 2 (1.1):** glass navigation and top bars, decimal commas, color picker, a warning before an import. No database or backup change. Raise `versionCode` for every release.
 
 Leftovers that are there on purpose:
 
@@ -50,7 +51,7 @@ Data flow: Room DAOs → `ExspendingRepository` → ViewModels (`StateFlow`) →
 - The opening balance is a `transactions` row with `is_initial_balance = 1`. It *resets* the running balance to its amount, and Overview totals exclude it. Its category is identified by name (`SpecialCategories`). It only enters the app through a backup import; the edit screen shows it read-only, although the ViewModel can save it.
 - Datetimes are `yyyy-MM-dd HH:mm` strings in Brussels wall time, and SQL sorts them as text. Use `DateTimeHelper` for the current time, parsing and formatting.
 - Categories in use can't be deleted (foreign key `RESTRICT`); use `deleteCategoryRemapping`.
-- `categories.color_index` is a position in `CategoryPalette` (`ui/theme/Color.kt`) and is also saved in backups, so never reorder or remove palette entries. Each color belongs to at most one category. `CategoryColors.assignMissing`, called by the repository, enforces that and fills in missing colors (upgrades, old backups, new categories). Null shows gray: the opening balance, or more categories than colors.
+- `categories.color_index` is a position in `CategoryPalette` (`ui/theme/Color.kt`) and is also saved in backups, so never reorder or remove palette entries. A color the user mixed is stored in the same column as `0x1000000 + RGB` (`CategoryColors.custom`). Each color belongs to at most one category. `CategoryColors.assignMissing`, called by the repository, enforces that and fills in missing colors (upgrades, old backups, new categories). Null shows gray: the opening balance, or more categories than colors.
 
 ### Things that will bite
 
@@ -62,5 +63,7 @@ Data flow: Room DAOs → `ExspendingRepository` → ViewModels (`StateFlow`) →
 ## Conventions
 
 - Code, comments and KDoc are in English.
-- The theme is dark only; colors are defined in `ui/theme/Color.kt`. Format money with `ui/util/MoneyFormat`.
-- Screens with bottom action buttons use `ActionBottomBar`; set `reserveNavigationBarSpace = true` on routes where the tab bar is hidden.
+- The theme is dark only; colors are defined in `ui/theme/Color.kt`. Format and parse money only with `ui/util/MoneyFormat`; `NumberFormat` and `"%.2f".format()` follow the phone's language.
+- The tab bar (`GlassNavigationBar`) floats over the pages; nothing pads the `NavHost` for it. Each tab page adds `navigationBarClearance()` below its content, and below snackbars. Action buttons go in `ActionBottomBar`, which includes that space.
+- Every screen uses `GlassScaffold` for the glass top bar and adds its top padding inside the scrolling area. Glass buttons (`GlassButton`) go in its `bottomBar`, outside the recorded content. Use `PinnedHeader` instead of `stickyHeader`, which would stick behind that bar.
+- The tab bar shows what `Modifier.glassSource` (on the `NavHost`) records, so it must stay outside the `NavHost`. Blur needs API 31; `Modifier.glass` handles older versions.

@@ -3,11 +3,22 @@ package com.example.exspending.domain
 import com.example.exspending.data.entity.CategoryEntity
 
 /**
- * Hands out palette positions. Every color belongs to at most one category, across all types.
- * The actual colors are in `CategoryPalette` (ui/theme).
+ * Hands out color indexes. Every color belongs to at most one category, across all types.
+ * An index is a position in `CategoryPalette` (ui/theme), or a color the user mixed: [custom].
  */
 object CategoryColors {
     const val COUNT = 30
+
+    /** Marks an index as custom; the lower 24 bits are the RGB value. Saved in existing data. */
+    private const val CUSTOM = 0x1000000
+
+    fun custom(rgb: Int): Int = CUSTOM or (rgb and 0xFFFFFF)
+
+    /** The RGB value of a [custom] color, or null for any other index. */
+    fun customRgb(colorIndex: Int): Int? = (colorIndex - CUSTOM).takeIf { it in 0..0xFFFFFF }
+
+    private fun isValid(colorIndex: Int) =
+        colorIndex in 0 until COUNT || customRgb(colorIndex) != null
 
     /** First color no category uses, or null when all are taken. */
     fun firstFree(categories: List<CategoryEntity>): Int? {
@@ -28,7 +39,7 @@ object CategoryColors {
             .sortedBy { it.id }
             .filterNot { category ->
                 val color = category.colorIndex
-                color != null && color in 0 until COUNT && used.add(color)
+                color != null && isValid(color) && used.add(color)
             }
         val free = (0 until COUNT).filter { it !in used }.iterator()
         return needColor

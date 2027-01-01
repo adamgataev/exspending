@@ -10,9 +10,9 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,11 +31,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +48,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.exspending.domain.OverviewAggregator
+import com.example.exspending.ui.components.GlassScaffold
+import com.example.exspending.ui.components.PinnedHeader
+import com.example.exspending.ui.components.PinnedHeaderSlot
+import com.example.exspending.ui.components.glassTopAppBarColors
+import com.example.exspending.ui.components.navigationBarClearance
 import com.example.exspending.ui.components.scrollToTopOnClick
 import com.example.exspending.ui.theme.ExpenseRed
 import com.example.exspending.ui.theme.IncomeGreen
@@ -78,8 +80,11 @@ fun OverviewScreen(viewModel: OverviewViewModel) {
         if (!modeExpanded) focusManager.clearFocus()
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    val pinnedPeriod = remember(scrollState) {
+        PinnedHeader(scrollState, listOf(PERIOD_TITLE_INDEX to Unit))
+    }
+
+    GlassScaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Overview", Modifier.scrollToTopOnClick(scrollState)) },
@@ -130,19 +135,21 @@ fun OverviewScreen(viewModel: OverviewViewModel) {
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = TextPrimary
-                )
+                colors = glassTopAppBarColors()
             )
-        }
+        },
+        // Stays in view while scrolling, so it is always clear which period the numbers are for.
+        pinnedHeader = { PinnedHeaderSlot(pinnedPeriod) { PeriodTitle(ui) } }
     ) { padding ->
         LazyColumn(
             state = scrollState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .horizontalSwipe(onSwipe = viewModel::step)
+                .horizontalSwipe(onSwipe = viewModel::step),
+            contentPadding = PaddingValues(
+                top = padding.calculateTopPadding(),
+                bottom = navigationBarClearance()
+            )
         ) {
             item(key = "chips") {
                 Column(
@@ -165,20 +172,7 @@ fun OverviewScreen(viewModel: OverviewViewModel) {
                 }
             }
 
-            // Stays in view while scrolling, so it is always clear which period the numbers are for.
-            stickyHeader(key = "period") {
-                Surface(color = MaterialTheme.colorScheme.background) {
-                    PeriodAnimatedContent(ui, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        Text(
-                            text = it.period.label,
-                            modifier = Modifier.fillMaxWidth(),
-                            style = MaterialTheme.typography.titleLarge,
-                            color = TextPrimary,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
+            item(key = "period") { PeriodTitle(ui) }
 
             item(key = "stats") {
                 PeriodAnimatedContent(
@@ -194,6 +188,22 @@ fun OverviewScreen(viewModel: OverviewViewModel) {
                 }
             }
         }
+    }
+}
+
+/** Position of the period title in the list, after the year and month buttons. */
+private const val PERIOD_TITLE_INDEX = 1
+
+@Composable
+private fun PeriodTitle(ui: OverviewUiState) {
+    PeriodAnimatedContent(ui, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(
+            text = it.period.label,
+            modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.titleLarge,
+            color = TextPrimary,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 

@@ -2,7 +2,6 @@ package com.example.exspending.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -19,7 +18,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -34,6 +32,8 @@ import com.example.exspending.domain.CategoryColors
 import com.example.exspending.domain.CategoryType
 import com.example.exspending.ui.components.ActionBottomBar
 import com.example.exspending.ui.components.CategoryColorPicker
+import com.example.exspending.ui.components.GlassScaffold
+import com.example.exspending.ui.components.glassTopAppBarColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -49,8 +49,7 @@ fun CategoryCreateScreen(
     var pickedColor by remember { mutableStateOf<Int?>(null) }
     val colorIndex = pickedColor ?: remember(categories) { CategoryColors.firstFree(categories) }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+    GlassScaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Create category") },
@@ -58,11 +57,12 @@ fun CategoryCreateScreen(
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                }
+                },
+                colors = glassTopAppBarColors()
             )
         },
         bottomBar = {
-            ActionBottomBar(reserveNavigationBarSpace = true) {
+            ActionBottomBar {
                 Button(
                     onClick = {
                         viewModel.addCategory(name, type, colorIndex)
@@ -78,9 +78,10 @@ fun CategoryCreateScreen(
     ) { padding ->
         Column(
             modifier = Modifier
-                .padding(padding)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+                .padding(bottom = padding.calculateBottomPadding())
+                .verticalScroll(rememberScrollState())
+                .padding(top = padding.calculateTopPadding())
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             OutlinedTextField(
